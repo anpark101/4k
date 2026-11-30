@@ -179,7 +179,11 @@ jobs:
             Cloudstream only lists a few built-in external players, so StreamFix ships
             its own Cloudstream extension ("StreamFix Player") that adds
             "Play in StreamFix". Install the APK, open StreamFix and tap
-            "Add StreamFix to Cloudstream" — the app hosts the extension itself.
+            "Add StreamFix to Cloudstream" (one tap), or open this link on your phone:
+            https://cs.repo/?github.com/anpark101/4k/releases/download/streamfix-latest/repo.json
+
+            Manual repository URL for Cloudstream:
+            https://github.com/anpark101/4k/releases/download/streamfix-latest/repo.json
           files: |
             android/app/build/outputs/apk/release/app-release.apk
             release/StreamFixPlayer.cs3

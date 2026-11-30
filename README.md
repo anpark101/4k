@@ -39,14 +39,17 @@ adds **“Play in StreamFix”** to Cloudstream. The StreamFix app hosts this ex
 don’t need any other website.
 
 **One-time setup (about 1 minute):**
-1. Open **StreamFix** → tap **“＋ Add StreamFix to Cloudstream”**. The repository link
-   (`http://127.0.0.1:41641/repo.json`) is copied for you → tap **Open Cloudstream**.
-2. In Cloudstream: **Settings → Extensions → “+” (Add repository)** → paste the link into
-   **Repository URL** → **Add**.
-3. Tap the new **StreamFix** repository → download **StreamFix Player**.
-   (Keep StreamFix open in the background until this finishes.)
-4. *(Optional, recommended)* **Settings → Player → Player** (the default player / “video player”)
-   → choose **Play in StreamFix**. From then on, tapping an episode opens StreamFix directly.
+1. Open **StreamFix** → tap **“Add StreamFix to Cloudstream”**. Cloudstream opens and adds the
+   StreamFix repository by itself (you’ll see “Loaded StreamFix”).
+   *Or, on your phone, tap this link:* **https://cs.repo/?github.com/anpark101/4k/releases/download/streamfix-latest/repo.json**
+2. In the window Cloudstream shows, tap **Open repository** (or Settings → Extensions → StreamFix)
+   → download **StreamFix Player**.
+3. *(Optional, recommended)* **Settings → Player → Player** → choose **Play in StreamFix**.
+   From then on, tapping an episode opens StreamFix directly.
+
+Manual way: Cloudstream **Settings → Extensions → “+” (Add repository)** → paste
+`https://github.com/anpark101/4k/releases/download/streamfix-latest/repo.json` → **Add**.
+Cloudstream updates the extension by itself from then on.
 
 **Every day:** pick a movie/episode → choose a source → **Play in StreamFix** (or long-press an
 episode to pick it from the list).
@@ -63,12 +66,6 @@ What the extension sends to StreamFix, unlike Cloudstream’s VLC/MPV option:
 **No extension?** If your Cloudstream has the **“Play in m3u8 player”** option, choosing it also
 offers StreamFix in Android’s “Open with” list (headers can’t be sent that way, but the backup
 sources are).
-
-**Auto-updates (optional):** the extension is also published on the release page
-(`repo.json`, `plugins.json`, `StreamFixPlayer.cs3`). Those links only work in Cloudstream if this
-GitHub repository is **public**. If it is public, you can add
-`https://github.com/anpark101/4k/releases/download/streamfix-latest/repo.json` as the repository
-instead, and Cloudstream will update the extension by itself.
 
 If a particular host still won’t play (for example an unusual video format), tap a different
 source, or use the **↗** button to send it to VLC / MX Player.

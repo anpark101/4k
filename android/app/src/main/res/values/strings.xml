@@ -97,13 +97,29 @@
     <string name="play">Play</string>
     <string name="cs_installed">Cloudstream: installed ✓</string>
     <string name="cs_missing">Cloudstream: not found on this phone</string>
-    <string name="ext_ready">The StreamFix extension is built into this app and ready to add.</string>
+    <string name="ext_ready">Tap the button below once to add the StreamFix extension to Cloudstream.</string>
     <string name="ext_missing">Extension file missing from this build.</string>
     <string name="trying_next_source">%1$s — trying next source</string>
     <string name="all_sources_failed">All sources failed: %s</string>
-    <string name="home_how_text">1. Tap “Add StreamFix to Cloudstream”. A link is copied for you.\n\n2. In Cloudstream open Settings → Extensions → the + button (Add repository).\n\n3. Long-press the “Repository URL” box, choose Paste, then tap Add.\n\n4. Open the new “StreamFix” repository and download “StreamFix Player”.\n\n5. Pick any movie or episode, long-press a source (or use the player menu) and choose “Play in StreamFix”. To always use it: Settings → Player → Player to use → StreamFix.\n\nKeep StreamFix open in the background until step 4 is done — the repository is served from this app.</string>
+    <string name="home_how_text">1. Tap “Add StreamFix to Cloudstream”. Cloudstream opens and adds the StreamFix repository by itself (you will see “Loaded StreamFix”).
+
+2. In the window that appears tap “Open repository” (or go to Settings → Extensions → StreamFix) and download “StreamFix Player”.
+
+3. Pick any movie or episode, long-press a source and choose “Play in StreamFix”. To always use it: Settings → Player → Player to use → StreamFix.
+
+If Cloudstream does not add it by itself: Settings → Extensions → + (Add repository) → long-press the box → Paste → Add. The link is already copied for you.</string>
+    <string name="home_add_auto_toast">Cloudstream is adding the StreamFix repository — then download “StreamFix Player” from it</string>
     <string name="home_add_copied_title">Link copied ✓</string>
-    <string name="home_add_copied_text">This link is now on your clipboard:\n\n%1$s\n\nIn Cloudstream:\n1. Settings → Extensions → + (Add repository)\n2. Long-press “Repository URL” → Paste → Add\n3. Open “StreamFix” → download “StreamFix Player”\n\nThen choose “Play in StreamFix” on any source.</string>
+    <string name="home_add_copied_text">This link is now on your clipboard:
+
+%1$s
+
+In Cloudstream:
+1. Settings → Extensions → + (Add repository)
+2. Long-press “Repository URL” → Paste → Add
+3. Open “StreamFix” → download “StreamFix Player”
+
+Then choose “Play in StreamFix” on any source.</string>
     <string name="home_close">Close</string>
     <string name="home_server_down">The built-in repository server could not start. Restart the app and try again.</string>
     <string name="cs_not_found_toast">Cloudstream not found — open it manually</string>

@@ -145,17 +145,35 @@ public class MainActivity extends AppCompatActivity {
         ext.setText(server.hasExtension() ? R.string.ext_ready : R.string.ext_missing);
     }
 
+    /** Public Cloudstream repository (GitHub release of this project). */
+    static final String PUBLIC_REPO_PATH = "github.com/anpark101/4k/releases/download/streamfix-latest/repo.json";
+    static final String PUBLIC_REPO_URL = "https://" + PUBLIC_REPO_PATH;
+
+    /**
+     * One tap: opens Cloudstream with its own "add repository" link (cloudstreamrepo://...),
+     * which makes Cloudstream add the StreamFix repository by itself. The link is also copied
+     * to the clipboard in case it has to be pasted by hand.
+     */
     private void showInstallDialog() {
-        if (server.getPort() <= 0) {
-            Toast.makeText(this, R.string.home_server_down, Toast.LENGTH_LONG).show();
-            return;
-        }
-        final String repo = server.base() + "/repo.json";
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("StreamFix repo", repo));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("StreamFix repo", PUBLIC_REPO_URL));
+
+        String pkg = installedCloudstream();
+        if (pkg != null) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("cloudstreamrepo://" + PUBLIC_REPO_PATH));
+            i.setPackage(pkg);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(i);
+                Toast.makeText(this, R.string.home_add_auto_toast, Toast.LENGTH_LONG).show();
+                return;
+            } catch (Exception ignored) {
+                // fall through to manual instructions
+            }
+        }
         new AlertDialog.Builder(this, R.style.AlertDialogCustom)
                 .setTitle(R.string.home_add_copied_title)
-                .setMessage(getString(R.string.home_add_copied_text, repo))
+                .setMessage(getString(R.string.home_add_copied_text, PUBLIC_REPO_URL))
                 .setPositiveButton(R.string.open_cloudstream, (d, w) -> openCloudstream())
                 .setNegativeButton(R.string.home_close, null)
                 .show();
