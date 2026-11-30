@@ -88,6 +88,14 @@ public class SeekAndDownloadTest {
                     long start = 0, end = size - 1;
                     String range = req.getHeader("Range");
                     boolean partial = false;
+                    if (mode.equals("w") && range != null) {
+                        // broken host: always answers from a few bytes earlier than asked, ignores the end
+                        Matcher m = RANGE.matcher(range);
+                        if (m.find()) {
+                            start = Math.max(0, Long.parseLong(m.group(1)) - 12345);
+                            partial = true;
+                        }
+                    }
                     if (mode.equals("r") && range != null) {
                         Matcher m = RANGE.matcher(range);
                         if (m.find()) {
@@ -164,11 +172,11 @@ public class SeekAndDownloadTest {
             byte[] all = Files.readAllBytes(f.toPath());
             long size = all.length;
             long[] positions = {0, 1, 524_287, 524_288, 524_289, 4_718_591, 4_718_592, size / 2, size - 5000, size - 1};
-            for (String mode : new String[]{"r", "x", "n"}) {
+            for (String mode : new String[]{"r", "x", "n", "w"}) {
                 ParallelHttpDataSource.resetLearnedState();
                 for (long pos : positions) {
                     if (pos < 0 || pos >= size) continue;
-                    int max = mode.equals("n") ? 600_000 : 13_000_000;
+                    int max = mode.equals("n") || mode.equals("w") ? 600_000 : 13_000_000;
                     DataSource ds = newSource();
                     byte[] got = readRange(ds, base + "/" + mode + "/" + f.getName(), pos, max, rnd);
                     int expectLen = (int) Math.min(max, size - pos);

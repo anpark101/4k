@@ -217,17 +217,48 @@ public final class ParallelHttpDataSource extends BaseDataSource {
         requestUrl = finalUrl;
 
         long total = -1;
+        long skipBytes = 0;
         String cr = resp.header("Content-Range");
         if (code == 206 && cr != null) {
             Matcher m = CONTENT_RANGE.matcher(cr);
             if (m.find()) {
-                if (Long.parseLong(m.group(1)) != pos) {
-                    // The server answered with a different part of the file than asked for
+                long gotStart = Long.parseLong(m.group(1));
+                if (gotStart > pos) {
+                    // The server answered with a later part of the file than asked for
                     resp.close();
                     throw openError(new IOException("Server returned the wrong part of the file (" + cr + ")"));
                 }
+                if (gotStart < pos) skipBytes = pos - gotStart; // earlier part: skip forward below
                 if (!"*".equals(m.group(3))) total = Long.parseLong(m.group(3));
             }
+        }
+        if (skipBytes > 0 && firstEnd >= 0) {
+            // bounded request answered from an earlier offset: ask again without an end, then skip
+            HOST_CONNECTIONS.put(host, 1);
+            resp.close();
+            try {
+                resp = client.newCall(buildRequest(requestUrl, pos, -1)).execute();
+            } catch (IOException e) {
+                throw openError(e);
+            }
+            code = resp.code();
+            if (!resp.isSuccessful()) {
+                resp.close();
+                throw new HttpDataSource.InvalidResponseCodeException(code, resp.message(), null, responseHeaders, spec, new byte[0]);
+            }
+            skipBytes = 0;
+            String cr2 = resp.header("Content-Range");
+            Matcher m2 = cr2 == null ? null : CONTENT_RANGE.matcher(cr2);
+            if (code == 206 && m2 != null && m2.find()) {
+                long gs = Long.parseLong(m2.group(1));
+                if (gs > pos) {
+                    resp.close();
+                    throw openError(new IOException("Server returned the wrong part of the file (" + cr2 + ")"));
+                }
+                skipBytes = pos - gs;
+                if (!"*".equals(m2.group(3))) total = Long.parseLong(m2.group(3));
+            }
+            wantChunks = false;
         }
         if (total > 0) SIZES.put(original, total);
         else if (code == 200 && pos == 0 && resp.body() != null && resp.body().contentLength() > 0)
@@ -239,7 +270,7 @@ public final class ParallelHttpDataSource extends BaseDataSource {
             throw openError(new IOException("Empty response"));
         }
 
-        if (code == 206 && wantChunks && total > 0) {
+        if (code == 206 && wantChunks && total > 0 && skipBytes == 0) {
             // ---------- parallel pieces ----------
             chunkMode = true;
             readPos = pos;
@@ -266,10 +297,11 @@ public final class ParallelHttpDataSource extends BaseDataSource {
         streamResponse = resp;
         stream = body.byteStream();
         long contentLength = body.contentLength();
-        if (code == 200 && pos > 0) {
-            // server ignored the Range header: skip to the wanted position
+        if ((code == 200 && pos > 0) || skipBytes > 0) {
+            // server ignored (part of) the Range header: skip to the wanted position
             HOST_CONNECTIONS.put(host, 1);
-            long toSkip = pos;
+            long toSkip = code == 200 ? pos : skipBytes;
+            long origLen = contentLength;
             byte[] skipBuf = new byte[64 * 1024];
             try {
                 while (toSkip > 0) {
@@ -281,7 +313,8 @@ public final class ParallelHttpDataSource extends BaseDataSource {
                 closeQuietly();
                 throw openError(e);
             }
-            if (contentLength > 0) contentLength -= pos;
+            if (contentLength > 0) contentLength = origLen - (code == 200 ? pos : skipBytes);
+            if (skipBytes > 0) wantChunks = false; // continue as one plain stream
         } else if (code == 200 && wantChunks) {
             HOST_CONNECTIONS.put(host, 1); // no range support
         }
@@ -381,11 +414,24 @@ public final class ParallelHttpDataSource extends BaseDataSource {
                         String pcr = r.header("Content-Range");
                         if (r.code() == 206 && pcr != null) {
                             Matcher pm = CONTENT_RANGE.matcher(pcr);
-                            if (pm.find() && Long.parseLong(pm.group(1)) != start + have) {
+                            long ps = pm.find() ? Long.parseLong(pm.group(1)) : start + have;
+                            if (ps > start + have) {
                                 last = new IOException("Wrong piece returned (" + pcr + ")");
                                 throttleHost();
                                 sleep(400L * (attempt + 1));
                                 continue;
+                            }
+                            if (ps < start + have && r.body() != null) {
+                                // answered from earlier in the file: skip forward to where we need it
+                                throttleHost();
+                                long skip = start + have - ps;
+                                InputStream in = r.body().byteStream();
+                                byte[] tmp = new byte[64 * 1024];
+                                while (skip > 0 && !cancelled) {
+                                    int k = in.read(tmp, 0, (int) Math.min(tmp.length, skip));
+                                    if (k < 0) throw new IOException("Piece ended early");
+                                    skip -= k;
+                                }
                             }
                         }
                         if (r.code() != 206) {
