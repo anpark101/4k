@@ -75,6 +75,15 @@ jobs:
           name: build-log
           path: /tmp/build.log
 
+      - name: Report build log to commit comment (reliable channel)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          { echo "### StreamFix build log (run for $SHA)"; echo '```'; tail -n 80 /tmp/build.log; echo '```'; } \
+            | gh api repos/anpark101/4k/commits/$SHA/comments -f body=@-
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
