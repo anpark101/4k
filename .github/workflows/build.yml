@@ -44,15 +44,19 @@ jobs:
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
+      - name: Install Gradle 8.4
+        run: |
+          GRADLE_VERSION=8.4
+          curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "GRADLE_BIN=/opt/gradle-${GRADLE_VERSION}/bin/gradle" >> "$GITHUB_ENV"
+
       - name: Build release APK
-        uses: gradle/gradle-build-action@v3
-        with:
-          build-root-directory: android
-          gradle-version: 8.4
-          arguments: assembleRelease
         env:
           KEYSTORE_PASS: streamfix
           KEY_PASS: streamfix
+        run: $GRADLE_BIN assembleRelease --no-daemon
+        working-directory: android
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
