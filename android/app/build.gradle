@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.streamfix'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.streamfix'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('streamfix.keystore')
+            storePassword System.getenv('KEYSTORE_PASS') ?: 'streamfix'
+            keyAlias 'streamfix'
+            keyPassword System.getenv('KEY_PASS') ?: 'streamfix'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.9.0'
+}

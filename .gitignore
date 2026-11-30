@@ -3,6 +3,10 @@ _upstream/
 # Build / dependency artifacts
 _build/
 node_modules/
-# OS / editor
-.DS_Store
-*.log
+dist/
+# Android build outputs (the signed APK is published as a release instead)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks

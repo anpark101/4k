@@ -5,51 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0e0e12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>StreamFix — Player</title>
+  <title>StreamFix</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="assets/icon.svg" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- ===================== APP SHELL ===================== -->
   <div id="app">
-    <!-- Top bar -->
     <header id="topbar">
-      <button class="icon-btn" id="btn-back" aria-label="Back" hidden>‹</button>
+      <button class="icon-btn" id="btn-back" aria-label="Back">‹</button>
       <div class="brand">Stream<span>Fix</span></div>
       <div class="spacer"></div>
       <button class="icon-btn" id="btn-settings" aria-label="Settings">⚙</button>
     </header>
 
-    <!-- Search bar (hidden on player) -->
     <div id="searchbar">
-      <input id="search-input" type="search" placeholder="Search movies, shows, or paste a video link…" autocomplete="off" />
+      <input id="search-input" type="search" placeholder="Search, or paste a video link (hubcloud, hubstream, m3u8, mp4)…" autocomplete="off" />
       <button class="icon-btn" id="btn-search" aria-label="Search">🔍</button>
     </div>
 
-    <!-- Source chips -->
     <div id="source-chips"></div>
 
-    <!-- ===================== HOME / LIST ===================== -->
     <main id="screen-list" class="screen">
       <section id="section-results" class="results-grid" aria-live="polite"></section>
       <section id="section-empty" class="empty-state">
         <div class="empty-emoji">🎬</div>
-        <h2>Welcome to StreamFix</h2>
-        <p>A Cloudstream-style player built to kill the <b>“bad HTTP 2004”</b> error and the endless buffering.</p>
+        <h2>StreamFix</h2>
+        <p>A Cloudstream-style player built to kill <b>“bad HTTP 2004”</b> and buffering.</p>
         <ul class="how">
-          <li><b>Search</b> a source, or <b>paste a video link</b> (hubcloud, hubstream, pixeldrain, m3u8, mp4…).</li>
-          <li>Tap play. StreamFix injects the right headers and retries so links don’t 403 → 2004.</li>
-          <li>If a host is stubborn, hit <b>“Open in external player”</b> (VLC / MX).</li>
+          <li><b>Open from Cloudstream:</b> set StreamFix as your external player — it applies Cloudstream’s own headers, so links stop 403→2004.</li>
+          <li><b>Or paste a link</b> (hubcloud / hubstream / pixeldrain / m3u8 / mp4) and tap play.</li>
+          <li>Stubborn host? Tap <b>↗</b> to send it to VLC / MX Player.</li>
         </ul>
         <button class="primary-btn" id="btn-demo">▶ Try the demo player</button>
       </section>
     </main>
 
-    <!-- ===================== DETAIL ===================== -->
     <main id="screen-detail" class="screen" hidden>
       <div id="detail-hero">
         <img id="detail-poster" alt="poster" />
@@ -62,27 +54,27 @@
       <div id="detail-episodes"></div>
     </main>
 
-    <!-- ===================== PLAYER ===================== -->
     <main id="screen-player" class="screen" hidden>
       <div id="player-stage">
         <video id="video" playsinline webkit-playsinline x5-playsinline></video>
 
-        <!-- center gesture / buffering -->
+        <!-- custom subtitle overlay (full Cloudstream-style control) -->
+        <div id="subtitle-overlay"></div>
+
         <div id="center-gesture"></div>
         <div id="buffering" class="buffering"><div class="spinner"></div></div>
-
-        <!-- brightness / volume indicators -->
         <div id="indicator" class="indicator"></div>
 
-        <!-- top player controls -->
+        <button id="skip-btn" class="skip-btn" hidden>Skip Intro ≫</button>
+
         <div id="player-top" class="player-ui">
           <button class="icon-btn" id="p-back">‹</button>
           <div id="p-title" class="p-title">—</div>
           <div class="spacer"></div>
+          <button class="icon-btn" id="p-subs" aria-label="Subtitles">CC</button>
           <button class="icon-btn" id="p-lock" aria-label="Lock">🔒</button>
         </div>
 
-        <!-- bottom player controls -->
         <div id="player-bottom" class="player-ui">
           <div id="seekbar"><div id="seek-buffered"></div><div id="seek-played"></div><div id="seek-handle"></div></div>
           <div class="player-row">
@@ -91,39 +83,107 @@
             <div class="spacer"></div>
             <button class="icon-btn" id="p-speed" aria-label="Speed">1×</button>
             <button class="icon-btn" id="p-quality" aria-label="Quality">Auto</button>
+            <button class="icon-btn" id="p-resize" aria-label="Resize">⤢</button>
             <button class="icon-btn" id="p-external" aria-label="External">↗</button>
             <button class="icon-btn" id="p-full" aria-label="Fullscreen">⛶</button>
           </div>
         </div>
       </div>
 
-      <!-- settings sheet -->
+      <!-- Subtitle / track picker (right sheet) -->
+      <div id="subs-sheet" class="sheet right" hidden>
+        <h3>Subtitles &amp; Audio</h3>
+        <div class="sheet-sub">Subtitle track</div>
+        <div id="subs-list" class="opt-list"></div>
+        <div class="sheet-sub">Load subtitles</div>
+        <div class="row" style="display:flex;gap:8px">
+          <input id="subs-url" type="url" placeholder="https://…/subs.vtt" style="flex:1" />
+          <button class="ghost-btn" id="subs-load">Load</button>
+        </div>
+        <button class="primary-btn" id="subs-done" style="margin-top:12px">Done</button>
+      </div>
+
+      <!-- Subtitle style settings (bottom sheet, Cloudstream parity) -->
+      <div id="substyle-sheet" class="sheet" hidden>
+        <h3>Subtitle Settings</h3>
+        <div id="sub-preview" class="sub-preview">The quick brown fox jumps over the lazy dog — 1234567890</div>
+        <label class="row">Font
+          <select id="ss-font">
+            <option value="sans-serif">Default (Sans)</option>
+            <option value="serif">Serif</option>
+            <option value="monospace">Monospace</option>
+            <option value="'Comic Sans MS',cursive">Comic Sans</option>
+            <option value="'Times New Roman',serif">Times</option>
+          </select>
+        </label>
+        <label class="row">Font size <span id="ss-size-v">28</span>px
+          <input id="ss-size" type="range" min="12" max="60" value="28" />
+        </label>
+        <div class="row two">
+          <label>Text color<input id="ss-text" type="color" value="#ffffff" /></label>
+          <label>Outline color<input id="ss-outline" type="color" value="#000000" /></label>
+        </div>
+        <div class="row two">
+          <label>Background<input id="ss-bg" type="color" value="#00000000" /></label>
+          <label>Window<input id="ss-window" type="color" value="#00000000" /></label>
+        </div>
+        <label class="row">Edge type
+          <select id="ss-edge">
+            <option value="none">None</option>
+            <option value="outline" selected>Outline</option>
+            <option value="shadow">Shadow</option>
+            <option value="raised">Raised</option>
+            <option value="depressed">Depressed</option>
+          </select>
+        </label>
+        <label class="row">Elevation (from bottom) <span id="ss-elev-v">12</span>%
+          <input id="ss-elev" type="range" min="0" max="40" value="12" />
+        </label>
+        <label class="row">Sync offset <span id="ss-off-v">0</span> ms
+          <input id="ss-off" type="range" min="-10000" max="10000" step="100" value="0" />
+        </label>
+        <div class="row two">
+          <label class="chk"><input id="ss-bold" type="checkbox" /> Bold</label>
+          <label class="chk"><input id="ss-italic" type="checkbox" /> Italic</label>
+        </div>
+        <label class="row">Alignment
+          <div id="ss-align" class="align-grid">
+            <button data-a="top-left"></button><button data-a="top-center"></button><button data-a="top-right"></button>
+            <button data-a="mid-left"></button><button data-a="mid-center"></button><button data-a="mid-right"></button>
+            <button data-a="bottom-left"></button><button data-a="bottom-center" class="active"></button><button data-a="bottom-right"></button>
+          </div>
+        </label>
+        <div class="row" style="display:flex;gap:8px;margin-top:10px">
+          <button class="ghost-btn" id="ss-reset" style="flex:1">Reset</button>
+          <button class="primary-btn" id="ss-save" style="flex:1">Save</button>
+        </div>
+      </div>
+
+      <!-- Global player settings -->
       <div id="settings-sheet" class="sheet" hidden>
         <h3>Player settings</h3>
         <label class="row">Default playback speed
           <select id="set-speed">
             <option>0.25</option><option>0.5</option><option>0.75</option>
-            <option selected>1</option><option>1.25</option><option>1.5</option>
-            <option>1.75</option><option>2</option>
+            <option selected>1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option>
           </select>
         </label>
         <label class="row">Buffering aggressiveness
           <select id="set-buffer">
             <option value="low">Low (less data)</option>
             <option value="balanced" selected>Balanced</option>
-            <option value="high">High (smoother, more data)</option>
+            <option value="high">High (smoother)</option>
           </select>
         </label>
-        <label class="row">Proxy base URL (optional, fixes CORS/Cloudflare)
-          <input id="set-proxy" type="url" placeholder="https://your-proxy.example/proxy?url=" />
+        <label class="row">Proxy base URL (optional)
+          <input id="set-proxy" type="url" placeholder="http://192.168.1.5:8080" />
         </label>
-        <p class="hint">Leave proxy empty to play directly. A proxy is only needed for hosts that block cross-origin or require cookies.</p>
+        <p class="hint">Used only for hosts that block cross-origin or need cookies. Leave empty to play directly.</p>
         <button class="primary-btn" id="set-save">Save</button>
       </div>
     </main>
   </div>
 
-  <!-- toast -->
   <div id="toast" class="toast" hidden></div>
 
   <script src="lib/hls.min.js"></script>

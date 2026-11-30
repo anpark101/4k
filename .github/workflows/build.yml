@@ -1,0 +1,74 @@
+name: Build StreamFix APK
+
+on:
+  push:
+    branches: [arena/ea6cf4d5-4k]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to commit the signing keystore and to publish a release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Ensure signing keystore (generated once, committed for stable updates)
+        env:
+          KEYSTORE_PASS: streamfix
+          KEY_PASS: streamfix
+        run: |
+          if [ ! -f android/app/streamfix.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore android/app/streamfix.keystore \
+              -alias streamfix -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=StreamFix"
+            git config user.email "ci@streamfix.local"
+            git config user.name "StreamFix CI"
+            git add -f android/app/streamfix.keystore
+            git commit -m "ci: add signing keystore" || true
+            git push || true
+          fi
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
+
+      - name: Build release APK
+        uses: gradle/gradle-build-action@v3
+        with:
+          build-root-directory: android
+          gradle-version: 8.4
+          arguments: assembleRelease
+        env:
+          KEYSTORE_PASS: streamfix
+          KEY_PASS: streamfix
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamfix-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish / update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: streamfix-latest
+          name: StreamFix (latest build)
+          body: |
+            Signed release APK of StreamFix — a Cloudstream-style player that fixes
+            the bad HTTP 2004 error and buffering, and registers as an external
+            video player so Cloudstream can hand videos to it directly.
+          files: android/app/build/outputs/apk/release/app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

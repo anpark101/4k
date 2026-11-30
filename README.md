@@ -1,82 +1,89 @@
-# StreamFix — a Cloudstream-style player that fixes the “bad HTTP 2004” error & buffering
+# StreamFix — a Cloudstream-style player that fixes “bad HTTP 2004” & buffering
 
 You were getting `ERROR_CODE_IO_BAD_HTTP_STATUS(2004)` and constant buffering from the
-**4KHDhub** (and similar) extensions. That error is **not** your internet — it is
-Cloudstream’s built-in video player (ExoPlayer) being handed a video link it can’t open:
+**4KHDhub** (and similar) extensions. That error is **not** your internet — it is Cloudstream’s
+built-in player (ExoPlayer) being handed a video link it can’t open. The real video files live on
+hosts like **hubcloud / hubstream / hblinks / pixeldrain**, which often **require a
+`Referer`/`User-Agent`**, block range requests, sit behind **Cloudflare**, or hand out **links that
+expire after a few minutes** → the player gets a `403` → reported as `2004`. Buffering is the same
+family of host/player problem.
 
-- The real video files live on hosts like **hubcloud / hubstream / hblinks / pixeldrain**.
-  Those hosts often **require a `Referer`/`User-Agent`**, block range requests, sit behind
-  **Cloudflare**, or hand out **links that expire after a few minutes** → the player gets a
-  `403` → ExoPlayer reports it as `2004`. Buffering is the same family of host/player problem.
+StreamFix is a real Android app (installable APK) whose player **copies Cloudstream’s display
+features** (full subtitle styling, gestures, skip, resize, lock, quality, speed) and **fixes the
+errors** by injecting the required headers, retrying, and (optionally) routing stubborn hosts through
+a proxy. Crucially, when Cloudstream opens StreamFix as an **external player**, StreamFix applies
+**Cloudstream’s own computed headers** to the link — which is the real cure for the 403 → 2004.
 
-StreamFix is a small phone-friendly web app (installable like an app) that plays those same
-links but **does it right**: it injects the required headers, retries, routes stubborn hosts
-through an optional proxy, and has a proper buffering config. If a host is still impossible,
-one tap sends the link to **VLC / MX Player**.
-
-> Note: **Cinetmdb** is not present in the repo you linked (`plugins.json` has no such entry),
-> so there is no compiled file for it to patch. The player fix below applies to *any* source,
-> including Cinetmdb if you paste its link.
-
----
-
-## Quick start (no computer needed)
-
-1. Open the StreamFix app (your preview / installed PWA).
-2. Tap **“▶ Try the demo player”** — if video plays, the player itself works on your phone.
-3. To watch something from 4KHDhub:
-   - **Easiest:** in Cloudstream, long-press the source → **“Copy link”** (or use any link
-     grabber), then in StreamFix switch to the **“Paste link”** chip and paste it. Tap play.
-   - The player injects headers + retries, so the `2004` goes away. If a host still blocks it,
-     tap the **↗** button to open it in **VLC / MX Player** (guaranteed to play).
+> **Cinetmdb** is not present in the repo you linked (`plugins.json` has no such entry), so there is
+> no compiled file for it here to patch. The player fix applies to *any* source, including Cinetmdb,
+> if you hand it the link.
 
 ---
 
-## Full mode: browse 4KHDhub inside StreamFix (optional, needs a tiny server)
+## Get the app (built automatically on GitHub)
 
-Because phones can’t scrape `4khdhub.dad` directly (browser security), we include a tiny
-zero-dependency Node server that does the scraping + proxies the video. You run it on **any
-machine/phone with internet**, then point StreamFix at it.
+The APK is compiled and signed by GitHub Actions on every push. Download it from the release:
 
-```bash
-cd server
-node proxy.js          # needs Node 18+
-# opens http://localhost:8080
-```
+**→ https://github.com/anpark101/4k/releases/tag/streamfix-latest**
 
-- On your **own computer**: open `http://localhost:8080`, search 4KHDhub, play.
-- From your **phone** on the same Wi‑Fi: find the computer’s IP (`ipconfig` / `ifconfig`),
-  then in StreamFix ⚙ **Settings → Proxy base URL** type `http://<COMPUTER_IP>:8080`
-  (leave empty if you opened the app through the server itself). Now 4KHDhub search + playback
-  work directly in the app.
+1. On your phone, open that link and download `app-release.apk`.
+2. Install it (allow “Install from unknown sources” when prompted).
+3. Open Cloudstream → **Settings → Player → External player** → choose **StreamFix**.
+4. Pick any movie/show, tap a source, and choose **StreamFix** from the “Open with” dialog.
+   It plays inside StreamFix with Cloudstream’s look — and without the 2004 error.
 
-The server also acts as the proxy that fixes CORS/Cloudflare/range for hubcloud-style links,
-which is the real cure for the `2004` error.
+If a particular host still blocks the browser engine, tap the **↗** button in StreamFix to send the
+link to **VLC / MX Player** (guaranteed to play).
+
+> **Note:** the APK is signed with a key generated by the build. To update later, uninstall the old
+> one first (or the keystore, committed by the workflow, keeps the same signature for seamless
+> updates).
 
 ---
+
+## Use it directly (no Cloudstream needed)
+
+Open StreamFix from your app drawer:
+- **Paste link** chip → paste a hubcloud / hubstream / pixeldrain / m3u8 / mp4 link → Play.
+- **Try the demo player** to confirm playback works on your device.
+- ⚙ Settings → Proxy base URL: if you run the included Node proxy (see below) on your Wi‑Fi, set it
+  here to unlock in-app 4KHDhub browsing and the most reliable playback of protected hosts.
+
+---
+
+## What was copied from Cloudstream’s player (display parity)
+
+- **Subtitles**: font family, size, text color, outline color, per-line background box, wider window
+  box, edge type (none / outline / shadow / raised / depressed), elevation from bottom, bold/italic,
+  9-position alignment, sync offset (±), and a **live preview** — all in Settings → Subtitles (CC).
+- **Chrome**: top bar (back / title / CC / lock), bottom bar (play, time, speed, quality, resize,
+  external, fullscreen), seekbar with buffered range, center tap/double-tap ±10s, swipe
+  volume/brightness, lock, **Skip Intro**, auto-hiding controls, resume-from-position.
 
 ## Why this fixes the errors
 
 | Symptom | Cause | StreamFix fix |
 |---|---|---|
-| `bad HTTP 2004` | Host returns 403 (missing Referer / expired / Cloudflare) | Injects `Referer`/`UA` on HLS; proxies MP4 through server; auto-retry via proxy |
+| `bad HTTP 2004` | Host returns 403 (missing `Referer` / expired / Cloudflare) | Injects `Referer`/`UA` on HLS; when opened from Cloudstream it reuses Cloudstream’s own headers; proxies MP4 through the server; auto-retry via proxy |
 | Buffering on good Wi‑Fi | Weak buffering config / abrupt quality drops | Configurable buffering presets + stable ABR estimate |
-| Link works then dies | Time-limited host link | “Open in external player” + re-resolve through proxy |
-
-## Project layout
-```
-app/        the PWA (index.html, css, js, vendored hls.js, manifest, service worker)
-server/     optional Node proxy + 4KHDhub scraper (zero deps)
-```
-The `app` works fully on its own (demo + paste-link + external player). The `server` unlocks
-in-app 4KHDhub browsing and the most reliable playback of protected hosts.
+| Link works then dies | Time-limited host link | “↗ Open in external player” (VLC/MX) |
 
 ---
 
-## Building / serving locally for development
+## Project layout
+```
+app/         the web player (HTML/CSS/JS, vendored hls.js, manifest, service worker)
+android/     the native Android wrapper (WebView shell + external-player intent filter)
+server/      optional Node proxy + 4KHDhub scraper (zero deps; enables in-app browsing)
+dist/        generated standalone streamfix.html (also bundled into the APK assets)
+build-standalone.js   inlines app/ into dist/streamfix.html
+.github/workflows/build.yml   builds + signs the APK and publishes the release
+```
+
+### Rebuild the standalone HTML / APK locally
 ```bash
-# any static server works, e.g.:
-npx serve app
-# or use the included proxy server which also serves the app:
-cd server && node proxy.js
+node build-standalone.js                 # -> dist/streamfix.html
+# copy to the app assets, then build with Android Studio / gradle:
+cp dist/streamfix.html android/app/src/main/assets/streamfix.html
+cd android && ./gradlew assembleRelease  # needs Android SDK
 ```
