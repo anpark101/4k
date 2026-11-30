@@ -8,8 +8,8 @@ android {
         applicationId 'com.streamfix'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '2')
+        versionName "1.1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
     signingConfigs {

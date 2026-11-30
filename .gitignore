@@ -10,3 +10,9 @@ android/build/
 android/app/build/
 android/local.properties
 *.jks
+# Cloudstream extension build outputs (built in GitHub Actions and bundled into the APK)
+cloudstream-extension/.gradle/
+cloudstream-extension/build/
+cloudstream-extension/**/build/
+android/app/src/main/assets/cs/
+release/

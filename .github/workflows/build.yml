@@ -42,7 +42,29 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
+          packages: 'platforms;android-34 platforms;android-35 build-tools;34.0.0 platform-tools'
+
+      - name: Build Cloudstream extension (StreamFix Player .cs3)
+        working-directory: cloudstream-extension
+        run: |
+          set +e
+          chmod +x gradlew
+          ./gradlew make --no-daemon --stacktrace > /tmp/ext.log 2>&1
+          code=$?
+          {
+            echo "### Cloudstream extension build output (tail)"
+            echo '```'
+            tail -n 60 /tmp/ext.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ $code -ne 0 ]; then cp /tmp/ext.log /tmp/build.log; exit $code; fi
+          set -e
+          CS3=$(find . -path '*/build/*' -name 'StreamFixPlayer.cs3' | head -n1)
+          echo "Built: $CS3"
+          mkdir -p ../android/app/src/main/assets/cs
+          cp "$CS3" ../android/app/src/main/assets/cs/StreamFixPlayer.cs3
+          unzip -l ../android/app/src/main/assets/cs/StreamFixPlayer.cs3
+          unzip -p ../android/app/src/main/assets/cs/StreamFixPlayer.cs3 manifest.json
 
       - name: Install Gradle 8.7
         run: |
@@ -85,6 +107,39 @@ jobs:
           python3 -c "import json;print(json.dumps({'body':open('/tmp/comment.json').read()}))" > /tmp/body.json
           gh api repos/anpark101/4k/commits/$SHA/comments --input /tmp/body.json
 
+      - name: Prepare Cloudstream repo files (repo.json / plugins.json) for the release
+        run: |
+          python3 - <<'PY'
+          import json, hashlib, zipfile, shutil, os
+          base = "https://github.com/anpark101/4k/releases/download/streamfix-latest"
+          cs3 = "android/app/src/main/assets/cs/StreamFixPlayer.cs3"
+          os.makedirs("release", exist_ok=True)
+          shutil.copy(cs3, "release/StreamFixPlayer.cs3")
+          data = open(cs3, "rb").read()
+          man = json.loads(zipfile.ZipFile(cs3).read("manifest.json"))
+          plugins = [{
+              "url": base + "/StreamFixPlayer.cs3",
+              "status": 1,
+              "version": man.get("version", 1),
+              "apiVersion": 1,
+              "name": "StreamFix Player",
+              "internalName": man.get("name", "StreamFixPlayer"),
+              "authors": ["StreamFix"],
+              "description": "Adds Play in StreamFix to Cloudstream (headers, subtitles and backup mirrors are passed to the StreamFix app).",
+              "repositoryUrl": "https://github.com/anpark101/4k",
+              "language": "en",
+              "tvTypes": ["Movie", "TvSeries", "Anime", "AnimeMovie", "Cartoon", "Documentary", "AsianDrama", "Others"],
+              "iconUrl": None,
+              "fileSize": len(data),
+              "fileHash": "sha256-" + hashlib.sha256(data).hexdigest(),
+          }]
+          repo = {"name": "StreamFix", "description": "Adds Play in StreamFix as a Cloudstream player",
+                  "manifestVersion": 1, "iconUrl": None, "pluginLists": [base + "/plugins.json"]}
+          json.dump(plugins, open("release/plugins.json", "w"), indent=2)
+          json.dump(repo, open("release/repo.json", "w"), indent=2)
+          print(open("release/plugins.json").read())
+          PY
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -98,8 +153,16 @@ jobs:
           name: StreamFix (latest build)
           body: |
             Signed release APK of StreamFix — a Cloudstream-style player that fixes
-            the bad HTTP 2004 error and buffering, and registers as an external
-            video player so Cloudstream can hand videos to it directly.
-          files: android/app/build/outputs/apk/release/app-release.apk
+            the bad HTTP 2004 error and buffering.
+
+            Cloudstream only lists a few built-in external players, so StreamFix ships
+            its own Cloudstream extension ("StreamFix Player") that adds
+            "Play in StreamFix". Install the APK, open StreamFix and tap
+            "Add StreamFix to Cloudstream" — the app hosts the extension itself.
+          files: |
+            android/app/build/outputs/apk/release/app-release.apk
+            release/StreamFixPlayer.cs3
+            release/plugins.json
+            release/repo.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -78,11 +78,31 @@ async function playEpisode(src,ep,data){
   if(!stream||!stream.url){ alert('No stream returned for this episode.'); return; }
   openPlayer({...stream,title:data.title||ep.title,mediaId:ep.id});
 }
-function openPlayer({url,title,headers,subtitles,mediaId}){
+function openPlayer({url,title,headers,subtitles,mediaId,mirrors,position,type}){
   if(!player) player=new Player();
   show('player');
-  player.load({url,title,headers:headers||{},subtitles:subtitles||[],mediaId});
+  native('playerMode',true);
+  player.subList=null; player.activeSub=null;
+  player.load({url,title,headers:headers||{},subtitles:subtitles||[],mediaId,mirrors:mirrors||null,position:position||0,type:type||''});
 }
+/** Call into the Android app (no-op in a normal browser). */
+function native(fn,...a){ try{ return window.StreamFixNative && window.StreamFixNative[fn] ? window.StreamFixNative[fn](...a) : undefined; }catch{ return undefined; } }
+/** Payload from Cloudstream (via the StreamFix extension or any external-player intent). */
+function handoff(obj){
+  if(!obj||!obj.url) return false;
+  openPlayer({url:obj.url,title:obj.title||'',headers:obj.headers||{},subtitles:obj.subtitles||[],mirrors:obj.mirrors||null,position:obj.position||0,mediaId:obj.mediaId||null,type:(obj.mirrors&&obj.mirrors[0]&&obj.mirrors[0].type)||''});
+  return true;
+}
+window.StreamFixHandoff=(json)=>{ try{ handoff(typeof json==='string'?JSON.parse(json):json); }catch(e){ toast('Could not open link'); } };
+/** Android back button. Returns true when handled inside the page. */
+window.__sfBack=(external)=>{
+  const open=[...document.querySelectorAll('.sheet:not([hidden]), #settings-sheet:not([hidden]), #subs-sheet:not([hidden]), #substyle-sheet:not([hidden])')];
+  if(open.length){ open.forEach(e=>e.hidden=true); return true; }
+  const inPlayer=!$('#screen-player').hidden;
+  if(inPlayer){ if(external) return false; closePlayer(); return true; }
+  if(!$('#screen-detail').hidden){ back(); return true; }
+  return false;
+};
 
 /* ---------------- subtitle style sheet ---------------- */
 function initSubStyle(){
@@ -115,10 +135,20 @@ function initSubsSheet(){
 }
 function buildSubsList(){
   const list=$('#subs-list'); list.innerHTML='';
-  const none=document.createElement('button'); none.className='opt'+( !player?.cues.length ?' active':''); none.textContent='No Subtitles';
-  none.onclick=()=>{ player?.clearSubtitles(); buildSubsList(); }; list.appendChild(none);
-  const style=document.createElement('button'); style.className='opt'; style.textContent='⚙ Subtitle style…';
-  style.onclick=()=>window.__openSubStyle && window.__openSubStyle(); list.appendChild(style);
+  const head=t=>{ const h=document.createElement('div'); h.className='opt-head'; h.textContent=t; list.appendChild(h); };
+  const opt=(label,active,fn)=>{ const b=document.createElement('button'); b.className='opt'+(active?' active':''); b.textContent=label; b.onclick=fn; list.appendChild(b); };
+  head('Subtitles');
+  opt('No Subtitles', !player?.activeSub, ()=>{ player?.clearSubtitles(); store.set('subsOff',true); buildSubsList(); });
+  (player?.subList||[]).forEach(sb=>opt((sb.name||'Subtitle')+(sb.lang?` (${sb.lang})`:''), player.activeSub===sb.url, async ()=>{
+    store.set('subsOff',false); if(sb.lang) store.set('subLang',sb.lang.slice(0,2));
+    await player.setSubtitles(sb.url,sb.headers,sb.name); buildSubsList();
+  }));
+  opt('⚙ Subtitle style…', false, ()=>window.__openSubStyle && window.__openSubStyle());
+  const mirrors=player?.mirrors||[];
+  if(mirrors.length>1){
+    head('Sources');
+    mirrors.forEach((m,i)=>opt(`${m.name||'Source '+(i+1)}${m.quality>0?' · '+m.quality+'p':''}`, i===player.mirrorIdx, ()=>{ $('#subs-sheet').hidden=true; player.playMirror(i); }));
+  }
 }
 
 /* ---------------- settings ---------------- */
@@ -143,16 +173,21 @@ function boot(){
   window.addEventListener('player:close',closePlayer);
   renderChips(); initSettings(); initSubStyle(); initSubsSheet();
 
-  // Cloudstream / external handoff: #<encoded JSON {url,title,headers}>
+  // "Add to Cloudstream" button (Android app only)
+  if(window.StreamFixNative){
+    const b=$('#btn-cs-ext');
+    if(b){ b.hidden=false; b.onclick=()=>native('installExtension'); }
+  }
+  // Cloudstream / external handoff: #<encoded JSON {url,title,headers,mirrors,subtitles,position}>
   const h=location.hash.slice(1);
   if(h){
     try{
       const obj=JSON.parse(decodeURIComponent(h));
-      if(obj&&obj.url){ openPlayer({url:obj.url,title:obj.title||'',headers:obj.headers||{},subtitles:obj.subtitles||[]}); return; }
+      if(handoff(obj)) return;
     }catch{}
   }
   show('list'); runSearch('');
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
-function closePlayer(){ if(player) player.destroy(); show('list'); }
+function closePlayer(){ if(player) player.destroy(); native('playerMode',false); show('list'); }
 boot();

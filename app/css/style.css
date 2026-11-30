@@ -147,3 +147,9 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
 .skeleton{background:linear-gradient(90deg,#1c1c25,#2a2a36,#1c1c25);background-size:200% 100%;
   animation:sk 1.2s infinite;border-radius:10px}
 @keyframes sk{to{background-position:-200% 0}}
+
+/* v1.1: Cloudstream extension button + section headers in track/source sheet */
+.primary-btn[hidden]{display:none}
+.primary-btn + .primary-btn{margin-top:10px}
+.primary-btn.ghost{background:transparent;border:1px solid #ffffff2a;color:var(--fg)}
+.opt-head{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin:10px 2px 2px}

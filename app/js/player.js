@@ -5,6 +5,8 @@
 // =====================================================================
 import { store } from './store.js';
 const Hls = window.Hls;
+/** Base URL of the proxy built into the Android app (empty in a normal browser). */
+export function nativeProxyBase(){ try { return (window.StreamFixNative && window.StreamFixNative.proxyBase()) || ''; } catch { return ''; } }
 
 const BUFFER_PRESETS = {
   low:      { maxBufferLength: 12, maxMaxBufferLength: 30,  backBufferLength: 30, fragLoadingMaxRetry: 4, manifestLoadingMaxRetry: 4, levelLoadingMaxRetry: 4 },
@@ -30,39 +32,69 @@ export class Player {
   }
 
   /* ---------------- main load ---------------- */
-  async load({ url, title, headers = {}, mediaId = null, subtitles = [] }) {
+  // mirrors: [{url,name,headers,type}] — backups handed over by Cloudstream.
+  // When one fails (403 / 2004 / dead host) we automatically move to the next.
+  async load({ url, title, headers = {}, mediaId = null, subtitles = [], mirrors = null, position = 0, type = '' }) {
+    if (mirrors && mirrors.length) { this.mirrors = mirrors; this.mirrorIdx = Math.max(0, mirrors.findIndex(m => m.url === url)); }
+    else if (!this._keepMirrors) { this.mirrors = [{ url, name: 'Main', headers, type }]; this.mirrorIdx = 0; }
+    this._keepMirrors = false;
+    if (subtitles && subtitles.length) this.subList = subtitles;
+    else if (!this.subList) this.subList = [];
     this.mediaId = mediaId;
     this._lastNativeUrl = url;
+    this._origHeaders = headers;
+    this._startAt = position > 0 ? position : 0;
     this._setTitle(title || '');
     this._showBuffering(true);
     this._destroyHls();
-    this.clearSubtitles();
+    this.clearSubtitles(true);
+    this._failed = false;
 
     const needsHeaders = Object.keys(headers).length > 0;
+    const nativeProxy = nativeProxyBase();
     const configured = (store.get('proxy') || '').trim().replace(/\/+$/, '');
-    const proxy = configured || (window.__SF_HAS_PROXY__ ? location.origin : '');
+    const proxy = nativeProxy || configured || (window.__SF_HAS_PROXY__ ? location.origin : '');
     let playUrl = url;
-    if (proxy && (needsHeaders || this._forceProxy)) {
+    // Inside the Android app every request goes through the built-in proxy: it is the
+    // only way to send Referer/User-Agent/Cookie and to get past CORS.
+    if (proxy && (nativeProxy || needsHeaders || this._forceProxy)) {
       playUrl = this._proxyUrl(proxy, url, headers);
       headers = {};
     }
-    this.current = { url: playUrl, title, headers };
+    this.current = { url: playUrl, origUrl: url, title, headers: this._origHeaders };
     this._resume = mediaId ? store.getResume(mediaId) : null;
 
-    const isHls = /\.m3u8(\?|$)/i.test(playUrl);
-    const isDash = /\.mpd(\?|$)/i.test(playUrl);
+    const isHls = /m3u8/i.test(type) || /\.m3u8(\?|$|#)/i.test(url) || /\.m3u8(\?|$)/i.test(playUrl);
+    const isDash = /dash/i.test(type) || /\.mpd(\?|$)/i.test(url);
     try {
       if (isHls && Hls && Hls.isSupported()) this._loadHls(playUrl, headers, proxy, needsHeaders, url);
       else if (isHls && this.video.canPlayType('application/vnd.apple.mpegurl')) { this.video.src = playUrl; this._attachNative(); }
       else if (isDash && this.video.canPlayType('application/dash+xml')) { this.video.src = playUrl; this._attachNative(); }
       else {
-        if (needsHeaders && proxy && !this._forceProxy) { this._forceProxy = true; return this.load({ url, title, headers, mediaId, subtitles }); }
+        if (needsHeaders && proxy && !this._forceProxy && !nativeProxy) { this._forceProxy = true; this._keepMirrors = true; return this.load({ url, title, headers, mediaId, position, type }); }
         this.video.src = playUrl; this._attachNative();
       }
-      if (subtitles && subtitles.length) this.setSubtitles(subtitles[0].url, subtitles[0].headers);
+      this._autoSubtitle();
       this._applySpeed(store.get('speed') || 1);
       await this._tryPlay();
     } catch (e) { this._fail(e); }
+  }
+
+  /** Try the next backup mirror. Returns false when none are left. */
+  nextMirror(reason) {
+    if (!this.mirrors || this.mirrorIdx + 1 >= this.mirrors.length) return false;
+    const t = this.video.currentTime || 0;
+    this.mirrorIdx++;
+    const m = this.mirrors[this.mirrorIdx];
+    this._toast(`${reason || 'Source failed'} — switching to ${m.name || 'source ' + (this.mirrorIdx + 1)}`);
+    this.playMirror(this.mirrorIdx, t);
+    return true;
+  }
+  playMirror(i, at) {
+    const m = this.mirrors[i]; if (!m) return;
+    this.mirrorIdx = i; this._keepMirrors = true; this.triedProxy = false;
+    const t = at != null ? at : (this.video.currentTime || 0);
+    this.load({ url: m.url, title: this.current?.title, headers: m.headers || {}, mediaId: this.mediaId, position: t > 3 ? t : this._startAt, type: m.type || '' });
   }
 
   /* ---------------- HLS ---------------- */
@@ -89,45 +121,75 @@ export class Player {
     hls.on(Hls.Events.LEVEL_LOADED, () => this._showBuffering(false));
     hls.on(Hls.Events.FRAG_BUFFERED, () => this._showBuffering(false));
     hls.on(Hls.Events.ERROR, (e, d) => this._onHlsError(hls, d, origUrl, headers, proxy, needsHeaders));
-    this.video.addEventListener('waiting', () => this._showBuffering(true));
-    this.video.addEventListener('playing', () => this._showBuffering(false));
+    if (!this._hlsBound) {
+      this._hlsBound = true;
+      this.video.addEventListener('waiting', () => this._showBuffering(true));
+      this.video.addEventListener('playing', () => this._showBuffering(false));
+    }
   }
 
   _onHlsError(hls, data, url, headers, proxy, needsHeaders) {
     if (!data.fatal) { this._showBuffering(false); return; }
     if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-      if (proxy && !this.triedProxy) {
+      const code = data.response && data.response.code;
+      if ((data.details === 'manifestLoadError' || code >= 400 || this._netFails > 2) && this.nextMirror(code ? 'HTTP ' + code : 'Network error')) return;
+      this._netFails = (this._netFails || 0) + 1;
+      if (proxy && !this.triedProxy && !nativeProxyBase()) {
         this.triedProxy = true; this._toast('Retrying through proxy…');
         this._forceProxy = true; this.load({ url, title: this.current?.title, headers, mediaId: this.mediaId });
         return;
       }
-      this._toast('Network error — try “↗ external player”'); hls.startLoad();
-    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); }
-    else this._fail(new Error('Host blocked the file or the link expired'));
+      this._toast('Network hiccup — retrying…'); setTimeout(() => hls.startLoad(), 800);
+    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+      this._mediaFails = (this._mediaFails || 0) + 1;
+      if (this._mediaFails > 2 && this.nextMirror('Cannot decode this source')) return;
+      hls.recoverMediaError();
+    }
+    else if (!this.nextMirror('Source failed')) this._fail(new Error('Host blocked the file or the link expired'));
   }
 
   _attachNative() {
+    if (this._nativeBound) return;
+    this._nativeBound = true;
     this.video.addEventListener('waiting', () => this._showBuffering(true));
     this.video.addEventListener('playing', () => this._showBuffering(false));
     this.video.addEventListener('canplay', () => this._showBuffering(false));
     this.video.addEventListener('error', () => {
-      if (!this.triedProxy && (store.get('proxy') || '').trim()) {
-        this.triedProxy = true; this._forceProxy = true;
-        if (this._lastNativeUrl) this.load({ url: this._lastNativeUrl, title: this.current?.title, mediaId: this.mediaId });
-      } else this._fail(new Error('This host blocked the file or the link expired. Use “↗ external player”.'));
+      if (this.hls || !this.video.getAttribute('src')) return; // hls.js handles its own errors
+      const err = this.video.error;
+      const why = err && err.code === 4 ? 'Format not supported' : 'Source failed';
+      if (this.nextMirror(why)) return;
+      if (!nativeProxyBase() && !this.triedProxy && (store.get('proxy') || '').trim()) {
+        this.triedProxy = true; this._forceProxy = true; this._keepMirrors = true;
+        if (this._lastNativeUrl) this.load({ url: this._lastNativeUrl, title: this.current?.title, headers: this._origHeaders || {}, mediaId: this.mediaId });
+      } else this._fail(new Error(why === 'Format not supported' ? 'This file format/codec cannot play here. Try another source or “↗ external player”.' : 'This host blocked the file or the link expired. Try another source.'));
     });
   }
 
   /* ---------------- subtitles ---------------- */
-  async setSubtitles(url, headers = {}) {
+  async setSubtitles(url, headers = {}, name = '') {
     try {
-      const r = await fetch(url, { headers: headers || {} });
+      const np = nativeProxyBase();
+      const target = np && /^https?:/i.test(url) ? this._proxyUrl(np, url, headers || {}) : url;
+      const r = await fetch(target, np ? {} : { headers: headers || {} });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
       const text = await r.text();
       this.cues = parseSubs(text);
-      this._toast('Subtitles loaded');
-    } catch (e) { this._toast('Could not load subtitles'); }
+      this.activeSub = url;
+      if (!this.cues.length) throw new Error('empty');
+      this._toast((name || 'Subtitles') + ' loaded');
+    } catch (e) { this.activeSub = null; this._toast('Could not load subtitles'); }
   }
-  clearSubtitles() { this.cues = []; this.overlay.innerHTML = ''; this.overlay.classList.add('hide'); }
+  _autoSubtitle() {
+    const list = this.subList || [];
+    if (!list.length) return;
+    if (this.activeSub) { const cur = list.find(x => x.url === this.activeSub); if (cur) return this.setSubtitles(cur.url, cur.headers, cur.name); }
+    if (store.get('subsOff')) return;
+    const pref = (store.get('subLang') || 'en').toLowerCase();
+    const pick = list.find(x => (x.lang || '').toLowerCase().startsWith(pref)) || list.find(x => /english/i.test(x.name || '')) || null;
+    if (pick) this.setSubtitles(pick.url, pick.headers, pick.name);
+  }
+  clearSubtitles(keepChoice) { this.cues = []; if (!keepChoice) this.activeSub = null; this.overlay.innerHTML = ''; this.overlay.classList.add('hide'); }
   applySubStyle() {
     const s = store.sub();
     this.subOffset = s.offset || 0;
@@ -181,12 +243,15 @@ export class Player {
     u.searchParams.set('url', url);
     if (headers.Referer) u.searchParams.set('ref', headers.Referer);
     if (headers['User-Agent']) u.searchParams.set('ua', headers['User-Agent']);
+    if (headers && Object.keys(headers).length) u.searchParams.set('h', JSON.stringify(headers));
     return u.toString();
   }
   async _tryPlay() {
     try {
+      if (this._startAt > 3) { const t = this._startAt; this._startAt = 0; const go = () => { try { this.video.currentTime = t; } catch {} }; if (this.video.readyState >= 1) go(); else this.video.addEventListener('loadedmetadata', go, { once: true }); this._resume = null; }
       await this.video.play();
       this._showBuffering(false);
+      this._netFails = 0; this._mediaFails = 0;
       if (this._resume && this._resume.t > 5 && this._resume.t < (this._resume.d - 5) && confirm(`Resume from ${this._fmt(this._resume.t)}?`))
         this.video.currentTime = this._resume.t;
     } catch { this._showBuffering(false); this._toast('Tap the screen to play'); }
@@ -286,5 +351,5 @@ function parseSubs(text){
   }
   return out.sort((x,y)=>x.start-y.start);
 }
-function toSec(s){ s=s.trim().replace(',',':'); const p=s.split(':'); let r=0; while(p.length){ r=r*60+parseFloat(p.shift()||0); } return r; }
+function toSec(s){ s=s.trim().split(/\s/)[0].replace(',','.'); const p=s.split(':'); let r=0; while(p.length){ r=r*60+parseFloat(p.shift()||0); } return r; }
 function esc(s){ return String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
