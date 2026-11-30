@@ -57,6 +57,18 @@
             app:iconTint="@color/textColor"
             app:rippleColor="?attr/colorPrimary" />
 
+        <TextView
+            android:id="@+id/player_loading_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginStart="30dp"
+            android:layout_marginTop="140dp"
+            android:layout_marginEnd="30dp"
+            android:gravity="center"
+            android:textColor="@color/grayTextColor"
+            android:textSize="14sp" />
+
         <ProgressBar
             android:id="@+id/main_load"
             android:layout_width="50dp"

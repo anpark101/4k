@@ -129,4 +129,30 @@ Then choose “Play in StreamFix” on any source.</string>
     <string name="demo_bbb_mp4">Big Buck Bunny — MP4 file</string>
     <string name="demo_bipbop">Apple test stream — multi-audio + subtitles</string>
     <string name="demo_tos">Tears of Steel — HLS with subtitles</string>
+    <!-- Cloudstream error wording (PlayerView.playerError) -->
+    <string name="no_links_found_toast">No Links Found</string>
+    <string name="remote_error">Remote error</string>
+    <string name="render_error">Renderer error</string>
+    <string name="encoding_error">Encoding error</string>
+    <string name="unsupported_error">Unsupported error</string>
+    <string name="unexpected_error">Unexpected player error</string>
+    <string name="go_back">Go back</string>
+    <string name="retry">Retry</string>
+    <!-- StreamFix loading / warnings -->
+    <string name="loading_source">Loading %1$s (source %2$d of %3$d)</string>
+    <string name="buffering_status">Buffering… %1$s</string>
+    <string name="try_next_source">Try next source</string>
+    <string name="skipped_by_you">Skipped — took too long to start</string>
+    <string name="source_cant_play">Can\'t be played: %1$s</string>
+    <string name="reason_web_page">the link is a web page, not a video</string>
+    <string name="reason_no_server">the server does not exist anymore</string>
+    <string name="reason_ssl">secure connection failed</string>
+    <string name="reason_refused">the server refused the connection</string>
+    <string name="all_failed_intro">None of the sources for this title could be played:</string>
+    <string name="slow_source_warning">⚠ This source needs about %1$s but your connection is only getting %2$s, so it will keep buffering. Open Sources and pick a smaller one (e.g. 1080p).</string>
+    <string name="slow_source_warning_single">⚠ This source needs about %1$s but your connection is only getting %2$s, so it will keep buffering. Try a lower quality in Cloudstream.</string>
+    <plurals name="sources_skipped">
+        <item quantity="one">Skipped %d source that can\'t be played</item>
+        <item quantity="other">Skipped %d sources that can\'t be played</item>
+    </plurals>
 </resources>

@@ -60,6 +60,9 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.TransferListener;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -84,7 +87,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.OkHttpClient;
 
@@ -121,6 +127,11 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
     static class Link {
         String url, name, source, type;
         int quality;
+        /** null = not checked yet. */
+        Boolean probeDead;
+        String probeReason;
+        /** Why this source failed during playback (null = no failure). */
+        String error;
         Map<String, String> headers = new HashMap<>();
     }
 
@@ -137,6 +148,10 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
     private long startPositionMs = 0;
     private int retriesForLink = 0;
     private boolean firstReady = true;
+    private volatile boolean playbackStarted = false;
+    private int rebufferCount = 0;
+    private boolean warnedSlow = false;
+    private int loadToken = 0;
 
     // ------------------------------------------------------------------ player
     private ExoPlayer player;
@@ -158,9 +173,10 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
     // views
     private View playerHolder, shadowOverlay, playerTopHolder, playerVideoTitleHolder, playerGoBackHolder,
             playerCenterMenu, playerPausePlayHolderHolder, playerBuffering, bottomPlayerBar, playerVideoBar,
-            playerLockHolder, playerRewHolder, playerFfwdHolder, previewFrameLayout, loadingOverlay,
+            playerLockHolder, playerRewHolder, playerFfwdHolder, previewFrameLayout, loadingOverlay, skipButton,
             playerEpisodeFiller, playerVideoInfo, playerVideoClock;
-    private TextView playerVideoTitle, playerVideoTitleRez, playerTimeText, exoRewText, exoFfwdText;
+    private TextView playerVideoTitle, playerVideoTitleRez, playerTimeText, exoRewText, exoFfwdText,
+            loadingStatus, bufferingText;
     private ImageView playerPausePlay;
     private View playerRew, playerFfwd;
     private MaterialButton playerLock, playerSpeedBtt, playerSpeedupButton;
@@ -207,6 +223,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         setupUi();
         initPlayer();
         playLink(linkIdx, startPositionMs);
+        probeLinks();
     }
 
     @Override
@@ -220,6 +237,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         if (parsePayload(intent)) {
             playerVideoTitle.setText(title);
             playLink(0, startPositionMs);
+            probeLinks();
         }
     }
 
@@ -278,6 +296,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        probePool.shutdownNow();
         if (player != null) {
             savePosition();
             player.removeListener(this);
@@ -394,8 +413,8 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
                 .build();
 
         DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
@@ -409,9 +428,15 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         }
         trackSelector.setParameters(tsp.build());
 
+        // Bigger forward buffer than Cloudstream's default (which is capped at ~130 MB = only
+        // ~15 s of a 4K remux), and playback starts after 1.5 s of video instead of 2.5 s.
+        long maxHeap = Runtime.getRuntime().maxMemory();
+        int targetBytes = (int) Math.max(64L << 20, Math.min(400L << 20, (long) (maxHeap * 0.45)));
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
-                .setBackBuffer(30_000, true)
+                .setBufferDurationsMs(90_000, 240_000, 1_500, 3_000)
+                .setTargetBufferBytes(targetBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .setBackBuffer(20_000, true)
                 .build();
 
         CustomRenderersFactory renderers = new CustomRenderersFactory(this,
@@ -445,9 +470,187 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
                 it.remove();
             }
         }
-        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(httpClient).setUserAgent(ua);
-        if (!headers.isEmpty()) http.setDefaultRequestProperties(headers);
-        return new DefaultDataSource.Factory(this, http);
+        DataSource.Factory http;
+        if (guessVideoMime(link) == null) {
+            // Big single files (mkv/mp4): download over several connections at once
+            http = new ParallelHttpDataSource.Factory(httpClient, ua, headers);
+        } else {
+            OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(httpClient).setUserAgent(ua);
+            if (!headers.isEmpty()) ok.setDefaultRequestProperties(headers);
+            http = ok;
+        }
+        return new DefaultDataSource.Factory(this, http).setTransferListener(speedCounter);
+    }
+
+    // ------------------------------------------------------------------ speed read-out
+
+    private final AtomicLong bytesCounter = new AtomicLong();
+    private long lastSpeedBytes = 0, lastSpeedTime = 0;
+    private double speedBytesPerSec = 0;
+    private final TransferListener speedCounter = new TransferListener() {
+        @Override public void onTransferInitializing(@NonNull DataSource source, @NonNull DataSpec dataSpec, boolean isNetwork) {}
+        @Override public void onTransferStart(@NonNull DataSource source, @NonNull DataSpec dataSpec, boolean isNetwork) {}
+        @Override public void onBytesTransferred(@NonNull DataSource source, @NonNull DataSpec dataSpec, boolean isNetwork, int bytes) {
+            if (isNetwork) bytesCounter.addAndGet(bytes);
+        }
+        @Override public void onTransferEnd(@NonNull DataSource source, @NonNull DataSpec dataSpec, boolean isNetwork) {}
+    };
+
+    private static String formatSpeed(double bps) {
+        double mbit = bps * 8 / 1_000_000.0;
+        return mbit >= 1 ? String.format(Locale.US, "%.1f Mbps", mbit) : String.format(Locale.US, "%.0f kbps", mbit * 1000);
+    }
+
+    private final Runnable speedTicker = new Runnable() {
+        @Override
+        public void run() {
+            long now = System.currentTimeMillis();
+            long b = bytesCounter.get();
+            if (lastSpeedTime > 0 && now > lastSpeedTime) {
+                double inst = (b - lastSpeedBytes) * 1000.0 / (now - lastSpeedTime);
+                speedBytesPerSec = speedBytesPerSec <= 0 ? inst : speedBytesPerSec * 0.6 + inst * 0.4;
+            }
+            lastSpeedBytes = b;
+            lastSpeedTime = now;
+            updateLoadingTexts();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void updateLoadingTexts() {
+        if (player == null || links.isEmpty()) return;
+        String speed = speedBytesPerSec > 0 ? formatSpeed(speedBytesPerSec) : "";
+        if (loadingOverlay.getVisibility() == View.VISIBLE) {
+            String name = linkLabel(links.get(linkIdx));
+            String line1 = getString(R.string.loading_source, name, linkIdx + 1, links.size());
+            loadingStatus.setText(speed.isEmpty() ? line1 : line1 + "\n" + speed);
+        }
+        if (playerBuffering.getVisibility() == View.VISIBLE) {
+            int pct = player.getBufferedPercentage();
+            bufferingText.setText(getString(R.string.buffering_status, speed.isEmpty() ? "…" : speed));
+            bufferingText.setVisibility(View.VISIBLE);
+        } else {
+            bufferingText.setVisibility(View.GONE);
+        }
+    }
+
+    /** Average bitrate of the current source (from file size and duration), or 0 if unknown. */
+    private double sourceBitrate() {
+        if (player == null || links.isEmpty()) return 0;
+        Format vf = player.getVideoFormat();
+        long dur = player.getDuration();
+        Long size = ParallelHttpDataSource.SIZES.get(links.get(linkIdx).url);
+        if (size != null && dur > 0 && dur != C.TIME_UNSET) return size * 8.0 / (dur / 1000.0);
+        if (vf != null && vf.bitrate > 0) return vf.bitrate;
+        return 0;
+    }
+
+    // ------------------------------------------------------------------ fast failure policy
+
+    /**
+     * Cloudstream retries a broken source for a long time before giving up. Here a source that
+     * clearly refuses us (403/404/...) fails at once, a source that never starts gets only two
+     * quick retries, but once a video is playing short network drops are retried patiently.
+     */
+    private final class StreamFixLoadErrorPolicy extends DefaultLoadErrorHandlingPolicy {
+        @Override
+        public long getRetryDelayMsFor(@NonNull LoadErrorInfo info) {
+            Throwable t = info.exception;
+            while (t != null) {
+                if (t instanceof HttpDataSource.InvalidResponseCodeException) {
+                    int c = ((HttpDataSource.InvalidResponseCodeException) t).responseCode;
+                    if (c >= 400 && c < 500 && c != 408 && c != 429) return C.TIME_UNSET;
+                    break;
+                }
+                t = t.getCause();
+            }
+            if (!playbackStarted) {
+                if (info.errorCount > 2) return C.TIME_UNSET;
+                return 500L * info.errorCount;
+            }
+            long d = super.getRetryDelayMsFor(info);
+            return d == C.TIME_UNSET ? d : Math.min(d, 3000);
+        }
+
+        @Override
+        public int getMinimumLoadableRetryCount(int dataType) {
+            return playbackStarted ? 12 : 2;
+        }
+    }
+
+    // ------------------------------------------------------------------ source check
+
+    /**
+     * Checks every source in the background right away (1-byte request with the right headers),
+     * so dead sources are skipped instantly instead of making you wait for them to time out.
+     */
+    private final ExecutorService probePool = Executors.newFixedThreadPool(3);
+    private int probeGeneration = 0;
+
+    private void probeLinks() {
+        final int gen = ++probeGeneration;
+        OkHttpClient probeClient = httpClient.newBuilder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(12, TimeUnit.SECONDS)
+                .build();
+        final List<Link> snapshot = new ArrayList<>(links);
+        for (int i = 0; i < snapshot.size(); i++) {
+            final int idx = i;
+            final Link l = snapshot.get(i);
+            if (!l.url.startsWith("http")) continue;
+            try {
+                probePool.execute(() -> {
+                    String result = probe(probeClient, l);
+                    runOnUiThread(() -> {
+                        if (gen != probeGeneration || isFinishing()) return;
+                        l.probeDead = result != null;
+                        l.probeReason = result;
+                        if (result != null && idx == linkIdx && firstReady && player != null) {
+                            failCurrentSource(getString(R.string.source_cant_play, result));
+                        }
+                    });
+                });
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** @return null if the source answers like a video, otherwise a short reason. */
+    private String probe(OkHttpClient client, Link l) {
+        Map<String, String> headers = new HashMap<>(l.headers);
+        String ua = USER_AGENT;
+        for (Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, String> e = it.next();
+            if (e.getKey().equalsIgnoreCase("user-agent")) { ua = e.getValue(); it.remove(); }
+        }
+        okhttp3.Request.Builder b = new okhttp3.Request.Builder().url(l.url);
+        for (Map.Entry<String, String> e : headers.entrySet()) b.header(e.getKey(), e.getValue());
+        b.header("User-Agent", ua).header("Accept-Encoding", "identity").header("Range", "bytes=0-0");
+        try (okhttp3.Response r = client.newCall(b.build()).execute()) {
+            int code = r.code();
+            // Only answers that are certain: "gone / not found". 403 and 5xx can be caused by the
+            // 1-byte test itself, so those sources are still tried normally.
+            if (code == 404 || code == 410 || code == 451) return "HTTP " + code;
+            String ct = r.header("Content-Type", "");
+            if (guessVideoMime(l) == null && ct != null && ct.toLowerCase(Locale.ROOT).contains("text/html")) {
+                okhttp3.ResponseBody body = r.body();
+                if (body != null) {
+                    byte[] head = new byte[1];
+                    int n = body.byteStream().read(head);
+                    if (n == 1 && head[0] == '<') return getString(R.string.reason_web_page);
+                }
+            }
+            return null;
+        } catch (java.net.UnknownHostException e) {
+            return getString(R.string.reason_no_server);
+        } catch (javax.net.ssl.SSLException e) {
+            return getString(R.string.reason_ssl);
+        } catch (java.net.ConnectException e) {
+            return getString(R.string.reason_refused);
+        } catch (Exception e) {
+            return null; // slow / timeout: not necessarily dead
+        }
     }
 
     private static String guessVideoMime(Link l) {
@@ -484,8 +687,18 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         linkIdx = index;
         retriesForLink = 0;
         firstReady = true;
+        playbackStarted = false;
+        rebufferCount = 0;
+        warnedSlow = false;
         Link link = links.get(index);
         showLoading(true);
+        speedBytesPerSec = 0;
+        updateLoadingTexts();
+        final int token = ++loadToken;
+        skipButton.setVisibility(View.GONE);
+        handler.postDelayed(() -> {
+            if (token == loadToken && firstReady && linkIdx + 1 < links.size()) skipButton.setVisibility(View.VISIBLE);
+        }, 6000);
 
         MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(link.url));
         String mime = guessVideoMime(link);
@@ -503,7 +716,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         b.setSubtitleConfigurations(configs);
 
         DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(dataSourceFactory(link))
-                .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6))
+                .setLoadErrorHandlingPolicy(new StreamFixLoadErrorPolicy())
                 .setSubtitleParserFactory(new SniffingSubtitleParserFactory());
         player.setMediaSource(msf.createMediaSource(b.build()), Math.max(0, positionMs));
         player.setPlaybackSpeed(playbackSpeed);
@@ -515,17 +728,25 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
 
     private void showLoading(boolean show) {
         loadingOverlay.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) skipButton.setVisibility(View.GONE);
     }
 
     // ------------------------------------------------------------------ Player.Listener
 
     @Override
     public void onPlaybackStateChanged(int state) {
+        boolean wasBuffering = isBuffering;
         isBuffering = state == Player.STATE_BUFFERING;
+        if (isBuffering && !wasBuffering && playbackStarted) {
+            rebufferCount++;
+            maybeWarnSlowSource();
+        }
         playerBuffering.setVisibility(isBuffering && !firstReady ? View.VISIBLE : View.GONE);
         if (state == Player.STATE_READY) {
             if (firstReady) {
                 firstReady = false;
+                playbackStarted = true;
+                loadToken++;
                 showLoading(false);
                 isShowing = true;
                 animateLayoutChanges();
@@ -583,11 +804,12 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         boolean network = code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                 || code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 || code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
-                || code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                 || code == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                || code == PlaybackException.ERROR_CODE_TIMEOUT;
-        // 1) Re-open the same link at the same position (dropped connection / expired chunk)
-        if (network && retriesForLink < 2) {
+                || code == PlaybackException.ERROR_CODE_TIMEOUT
+                || (code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus(error) >= 500);
+        // 1) The video was already playing: re-open the same source at the same position
+        //    (dropped connection / expired link). A source that never started is not retried here.
+        if (network && playbackStarted && retriesForLink < 3) {
             retriesForLink++;
             long pos = player.getCurrentPosition();
             if (code == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) player.seekToDefaultPosition();
@@ -596,19 +818,129 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
             player.play();
             return;
         }
-        String msg = getString(R.string.source_error) + "\n" + error.getErrorCodeName().replace("ERROR_CODE_", "")
-                + " (" + code + ")";
-        // 2) Next source, keeping the position (Cloudstream behaviour on "source error")
-        if (linkIdx + 1 < links.size()) {
-            long pos = Math.max(0, player.getCurrentPosition());
-            Toast.makeText(this, getString(R.string.trying_next_source, msg), Toast.LENGTH_SHORT).show();
-            playLink(linkIdx + 1, pos);
-        } else {
-            showLoading(false);
-            Toast.makeText(this, getString(R.string.all_sources_failed, msg), Toast.LENGTH_LONG).show();
-            isShowing = true;
-            animateLayoutChanges();
+        failCurrentSource(cloudstreamErrorText(error));
+    }
+
+    private static int httpStatus(Throwable e) {
+        Throwable t = e;
+        while (t != null) {
+            if (t instanceof HttpDataSource.InvalidResponseCodeException)
+                return ((HttpDataSource.InvalidResponseCodeException) t).responseCode;
+            t = t.getCause();
         }
+        return -1;
+    }
+
+    /** Same wording as Cloudstream's PlayerView.playerError(). */
+    private String cloudstreamErrorText(PlaybackException e) {
+        int code = e.errorCode;
+        int kind;
+        switch (code) {
+            case PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND:
+            case PlaybackException.ERROR_CODE_IO_NO_PERMISSION:
+            case PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE:
+            case PlaybackException.ERROR_CODE_IO_UNSPECIFIED:
+            case PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED:
+                kind = R.string.source_error; break;
+            case PlaybackException.ERROR_CODE_REMOTE_ERROR:
+            case PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS:
+            case PlaybackException.ERROR_CODE_TIMEOUT:
+            case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:
+            case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT:
+            case PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE:
+                kind = R.string.remote_error; break;
+            case PlaybackException.ERROR_CODE_DECODING_FAILED:
+            case PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED:
+            case PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED:
+            case PlaybackException.ERROR_CODE_DECODER_INIT_FAILED:
+            case PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED:
+                kind = R.string.render_error; break;
+            case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED:
+            case PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES:
+                kind = R.string.unsupported_error; break;
+            case PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED:
+            case PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED:
+                kind = R.string.encoding_error; break;
+            default:
+                kind = R.string.unexpected_error;
+        }
+        int http = httpStatus(e);
+        String msg = http > 0 ? "HTTP " + http : (e.getMessage() == null ? "" : e.getMessage());
+        return getString(kind) + "\n" + e.getErrorCodeName() + " (" + code + ")" + (msg.isEmpty() ? "" : "\n" + msg);
+    }
+
+    /**
+     * Marks the current source as failed, shows a Cloudstream-style warning and moves on to the
+     * next source that is not known to be dead. When nothing is left, explains every failure.
+     */
+    private void failCurrentSource(String reason) {
+        if (links.isEmpty()) return;
+        Link cur = links.get(linkIdx);
+        cur.error = reason;
+        long pos = player == null ? 0 : Math.max(0, player.getCurrentPosition());
+        if (!playbackStarted && pos == 0) pos = startPositionMs;
+        int next = -1;
+        int skipped = 0;
+        for (int i = linkIdx + 1; i < links.size(); i++) {
+            Link l = links.get(i);
+            if (l.error == null && !Boolean.TRUE.equals(l.probeDead)) { next = i; break; }
+            if (l.error == null) l.error = l.probeReason;
+            skipped++;
+        }
+        if (next < 0) {
+            // maybe an earlier source was never tried (user picked a later one)
+            for (int i = 0; i < linkIdx; i++) {
+                Link l = links.get(i);
+                if (l.error == null && !Boolean.TRUE.equals(l.probeDead)) { next = i; break; }
+            }
+        }
+        String head = linkLabel(cur) + ":\n" + reason;
+        if (next >= 0) {
+            String extra = skipped > 0 ? "\n" + getResources().getQuantityString(R.plurals.sources_skipped, skipped, skipped) : "";
+            Toast.makeText(this, getString(R.string.trying_next_source, head + extra), Toast.LENGTH_LONG).show();
+            playLink(next, pos);
+        } else {
+            if (player != null) player.stop();
+            showLoading(false);
+            Toast.makeText(this, getString(R.string.no_links_found_toast) + "\n" + reason, Toast.LENGTH_LONG).show();
+            showAllFailedDialog();
+        }
+    }
+
+    private void showAllFailedDialog() {
+        StringBuilder sb = new StringBuilder(getString(R.string.all_failed_intro)).append("\n");
+        for (Link l : links) {
+            String why = l.error != null ? l.error : l.probeReason;
+            sb.append("\n• ").append(linkLabel(l)).append("\n   ")
+                    .append(why == null ? "?" : why.replace("\n", " · "));
+        }
+        new AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                .setTitle(R.string.no_links_found_toast)
+                .setMessage(sb.toString())
+                .setCancelable(false)
+                .setPositiveButton(R.string.retry, (d, w) -> {
+                    for (Link l : links) { l.error = null; l.probeDead = null; l.probeReason = null; }
+                    playLink(0, startPositionMs);
+                    probeLinks();
+                })
+                .setNeutralButton(R.string.pick_source, (d, w) -> {
+                    for (Link l : links) l.error = null;
+                    showMirrorsDialogue();
+                })
+                .setNegativeButton(R.string.go_back, (d, w) -> finish())
+                .show();
+    }
+
+    /** Warns once when the connection is clearly too slow for this source (like a 4K remux). */
+    private void maybeWarnSlowSource() {
+        if (warnedSlow || rebufferCount < 2) return;
+        double need = sourceBitrate();
+        double have = speedBytesPerSec * 8;
+        if (need <= 0 || have <= 0 || have >= need * 1.1) return;
+        warnedSlow = true;
+        boolean hasOther = links.size() > 1;
+        Toast.makeText(this, getString(hasOther ? R.string.slow_source_warning : R.string.slow_source_warning_single,
+                formatSpeed(need / 8), formatSpeed(have / 8)), Toast.LENGTH_LONG).show();
     }
 
     // ===================================================================================== views
@@ -616,6 +948,9 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
     private void bindViews() {
         playerView = findViewById(R.id.player_view);
         loadingOverlay = findViewById(R.id.player_loading_overlay);
+        skipButton = findViewById(R.id.overlay_loading_skip_button);
+        loadingStatus = findViewById(R.id.player_loading_status);
+        bufferingText = findViewById(R.id.player_buffering_text);
         playerHolder = findViewById(R.id.player_holder);
         shadowOverlay = findViewById(R.id.shadow_overlay);
         playerTopHolder = findViewById(R.id.player_top_holder);
@@ -672,7 +1007,12 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         hide(R.id.player_skip_episode);
         hide(R.id.player_compressor_btt);
         hide(R.id.player_subtitle_offset_btt);
-        hide(R.id.overlay_loading_skip_button);
+        ((MaterialButton) skipButton).setText(R.string.try_next_source);
+        skipButton.setOnClickListener(v -> {
+            skipButton.setVisibility(View.GONE);
+            failCurrentSource(getString(R.string.skipped_by_you));
+        });
+        handler.post(speedTicker);
         hide(R.id.player_episode_filler_holder);
         exoRewText.setText(getString(R.string.rew_text_regular_format, FAST_FORWARD_TIME / 1000));
         exoFfwdText.setText(getString(R.string.ffw_text_regular_format, FAST_FORWARD_TIME / 1000));
@@ -1167,6 +1507,16 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         return (n == null ? "Source" : n) + q;
     }
 
+    /** Label for the Sources list: adds a warning sign to sources that failed or are dead. */
+    private String linkListLabel(Link l) {
+        String why = l.error != null ? l.error : (Boolean.TRUE.equals(l.probeDead) ? l.probeReason : null);
+        if (why == null) return linkLabel(l);
+        String first = why.split("\n")[0];
+        int http = why.indexOf("HTTP ");
+        if (http >= 0) first = why.substring(http).split("\n")[0];
+        return linkLabel(l) + "   ⚠ " + first;
+    }
+
     /** Text tracks currently known to the player: external (our subs) + embedded ones. */
     private static class TextTrack {
         String label;
@@ -1271,7 +1621,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
 
         // Sources
         List<String> names = new ArrayList<>();
-        for (Link l : links) names.add(linkLabel(l));
+        for (Link l : links) names.add(linkListLabel(l));
         ArrayAdapter<String> pa = new ArrayAdapter<>(this, R.layout.sort_bottom_single_choice);
         pa.addAll(names);
         providerList.setChoiceMode(AbsListView.CHOICE_MODE_SINGLE);
@@ -1303,8 +1653,9 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         root.findViewById(R.id.cancel_btt).setOnClickListener(v -> dialog.dismiss());
         root.findViewById(R.id.apply_btt).setOnClickListener(v -> {
             if (pickedSub[0] != cur) selectText(pickedSub[0] == 0 ? null : tracks.get(pickedSub[0] - 1));
-            if (pickedSource[0] != linkIdx) {
+            if (pickedSource[0] != linkIdx || player.getPlaybackState() == Player.STATE_IDLE) {
                 long pos = player.getCurrentPosition();
+                links.get(pickedSource[0]).error = null;
                 playLink(pickedSource[0], pos);
             }
             dialog.dismiss();
