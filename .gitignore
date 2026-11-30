@@ -1,0 +1,8 @@
+# Third-party cloned repo (do not commit)
+_upstream/
+# Build / dependency artifacts
+_build/
+node_modules/
+# OS / editor
+.DS_Store
+*.log

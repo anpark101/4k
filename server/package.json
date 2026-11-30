@@ -1,0 +1,10 @@
+{
+  "name": "streamfix-server",
+  "version": "1.0.0",
+  "description": "StreamFix proxy + 4KHDhub scraper server (zero dependencies, Node 18+).",
+  "type": "module",
+  "scripts": {
+    "start": "node proxy.js"
+  },
+  "engines": { "node": ">=18" }
+}
