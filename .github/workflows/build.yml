@@ -55,8 +55,15 @@ jobs:
         env:
           KEYSTORE_PASS: streamfix
           KEY_PASS: streamfix
-        run: $GRADLE_BIN assembleRelease --no-daemon
+        run: $GRADLE_BIN assembleRelease --no-daemon 2>&1 | tee /tmp/build.log; (exit ${PIPESTATUS[0]})
         working-directory: android
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /tmp/build.log
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
