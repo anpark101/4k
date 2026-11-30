@@ -55,7 +55,17 @@ jobs:
         env:
           KEYSTORE_PASS: streamfix
           KEY_PASS: streamfix
-        run: $GRADLE_BIN assembleRelease --no-daemon 2>&1 | tee /tmp/build.log; (exit ${PIPESTATUS[0]})
+        run: |
+          set +e
+          $GRADLE_BIN assembleRelease --no-daemon > /tmp/build.log 2>&1
+          code=$?
+          {
+            echo "### Gradle build output (tail)"
+            echo '```'
+            tail -n 80 /tmp/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
         working-directory: android
 
       - name: Upload build log (on failure)
