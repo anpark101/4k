@@ -71,6 +71,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.SubtitleView;
@@ -688,6 +689,7 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         retriesForLink = 0;
         firstReady = true;
         playbackStarted = false;
+        warnedUnseekable = false;
         rebufferCount = 0;
         warnedSlow = false;
         Link link = links.get(index);
@@ -715,7 +717,12 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         }
         b.setSubtitleConfigurations(configs);
 
-        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(dataSourceFactory(link))
+        // Cloudstream's extractor set: its updated MKV extractor can seek in files whose seek index
+        // is only listed in a second SeekHead (stock Media3 treats those as unseekable, so every
+        // skip jumps back to the start).
+        UpdatedDefaultExtractorsFactory extractors = new UpdatedDefaultExtractorsFactory()
+                .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX);
+        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(dataSourceFactory(link), extractors)
                 .setLoadErrorHandlingPolicy(new StreamFixLoadErrorPolicy())
                 .setSubtitleParserFactory(new SniffingSubtitleParserFactory());
         player.setMediaSource(msf.createMediaSource(b.build()), Math.max(0, positionMs));
@@ -790,6 +797,18 @@ public class PlayerActivity extends AppCompatActivity implements Player.Listener
         if (videoSize.width > 0 && videoSize.height > 0) {
             playerVideoTitleRez.setText(videoSize.width + "x" + videoSize.height);
             updateUIVisibility();
+        }
+    }
+
+    private boolean warnedUnseekable = false;
+
+    @Override
+    public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
+        if (reason != Player.DISCONTINUITY_REASON_SEEK || player == null) return;
+        if (!player.isCurrentMediaItemSeekable() && !warnedUnseekable) {
+            warnedUnseekable = true;
+            Toast.makeText(this, links.size() > 1 ? R.string.unseekable_warning : R.string.unseekable_warning_single,
+                    Toast.LENGTH_LONG).show();
         }
     }
 

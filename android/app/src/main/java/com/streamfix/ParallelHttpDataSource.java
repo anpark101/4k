@@ -138,6 +138,12 @@ public final class ParallelHttpDataSource extends BaseDataSource {
         }
     }
 
+    /** For tests. */
+    static void resetLearnedState() {
+        HOST_CONNECTIONS.clear();
+        RESOLVED.clear();
+    }
+
     private int allowedConnections() {
         Integer v = HOST_CONNECTIONS.get(host);
         return v == null ? DEFAULT_CONNECTIONS : v;
@@ -213,7 +219,14 @@ public final class ParallelHttpDataSource extends BaseDataSource {
         String cr = resp.header("Content-Range");
         if (code == 206 && cr != null) {
             Matcher m = CONTENT_RANGE.matcher(cr);
-            if (m.find() && !"*".equals(m.group(3))) total = Long.parseLong(m.group(3));
+            if (m.find()) {
+                if (Long.parseLong(m.group(1)) != pos) {
+                    // The server answered with a different part of the file than asked for
+                    resp.close();
+                    throw openError(new IOException("Server returned the wrong part of the file (" + cr + ")"));
+                }
+                if (!"*".equals(m.group(3))) total = Long.parseLong(m.group(3));
+            }
         }
         if (total > 0) SIZES.put(original, total);
         else if (code == 200 && pos == 0 && resp.body() != null && resp.body().contentLength() > 0)
@@ -363,6 +376,16 @@ public final class ParallelHttpDataSource extends BaseDataSource {
                             last = new IOException("HTTP " + r.code() + " for piece");
                             sleep(600L * (attempt + 1));
                             continue;
+                        }
+                        String pcr = r.header("Content-Range");
+                        if (r.code() == 206 && pcr != null) {
+                            Matcher pm = CONTENT_RANGE.matcher(pcr);
+                            if (pm.find() && Long.parseLong(pm.group(1)) != start + have) {
+                                last = new IOException("Wrong piece returned (" + pcr + ")");
+                                throttleHost();
+                                sleep(400L * (attempt + 1));
+                                continue;
+                            }
                         }
                         if (r.code() != 206) {
                             if (r.code() == 200) throttleHost();

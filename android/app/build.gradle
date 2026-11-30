@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
     namespace 'com.streamfix'
@@ -37,6 +38,19 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                testLogging {
+                    events 'passed', 'failed', 'skipped', 'standardOut', 'standardError'
+                    exceptionFormat 'full'
+                    showStandardStreams true
+                }
+            }
+        }
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
@@ -69,5 +83,17 @@ dependencies {
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'com.github.recloudstream:color-picker-android:6b46b49' // Subtitle colour picker (same as Cloudstream)
 
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:2.0.21')
+    // Tests run on GitHub Actions (downloader correctness + MKV seeking)
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.test:core:1.6.1'
+    testImplementation "androidx.media3:media3-test-utils:$media3"
+
+}
+
+kotlin {
+    jvmToolchain(17)
+    compilerOptions {
+        freeCompilerArgs.add('-Xskip-metadata-version-check')
+    }
 }

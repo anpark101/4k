@@ -155,4 +155,6 @@ Then choose “Play in StreamFix” on any source.</string>
         <item quantity="one">Skipped %d source that can\'t be played</item>
         <item quantity="other">Skipped %d sources that can\'t be played</item>
     </plurals>
+    <string name="unseekable_warning">⚠ This file has no seek index, so it can only play from the start — skipping is not possible. Open Sources and choose another one to skip around.</string>
+    <string name="unseekable_warning_single">⚠ This file has no seek index, so it can only play from the start — skipping is not possible with this source.</string>
 </resources>

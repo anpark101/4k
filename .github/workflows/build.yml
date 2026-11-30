@@ -73,6 +73,42 @@ jobs:
           unzip -q /tmp/gradle.zip -d /opt
           echo "GRADLE_BIN=/opt/gradle-${GRADLE_VERSION}/bin/gradle" >> "$GITHUB_ENV"
 
+      - name: Test downloader + MKV seeking (report only)
+        id: tests
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: android
+        env:
+          SF_TEST_MEDIA: /tmp/sf-media
+        run: |
+          mkdir -p /tmp/sf-media
+          for f in test1.mkv test5.mkv; do
+            curl -sSL --retry 3 -o /tmp/sf-media/$f "https://github.com/ietf-wg-cellar/matroska-test-files/raw/master/test_files/$f"
+          done
+          ls -la /tmp/sf-media
+          set +e
+          $GRADLE_BIN testReleaseUnitTest --no-daemon > /tmp/test.log 2>&1
+          code=$?
+          {
+            echo "exit code: $code"
+            grep -E "SFTEST|FAILED|PASSED|SKIPPED|AssertionError|Exception:|error:|e: |What went wrong" /tmp/test.log | grep -v "^\s*at " | head -n 80
+            echo ----
+            tail -n 25 /tmp/test.log
+          } > /tmp/test-summary.txt
+          cat /tmp/test-summary.txt
+          exit $code
+
+      - name: Post test results to commit comment
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          [ -f /tmp/test-summary.txt ] || exit 0
+          { echo "### StreamFix tests"; echo '```'; cat /tmp/test-summary.txt; echo '```'; } > /tmp/t.md
+          python3 -c "import json;print(json.dumps({'body':open('/tmp/t.md').read()[:60000]}))" > /tmp/t.json
+          gh api repos/anpark101/4k/commits/$SHA/comments --input /tmp/t.json > /dev/null
+
       - name: Build release APK
         env:
           KEYSTORE_PASS: streamfix
