@@ -24,9 +24,10 @@ a proxy. Crucially, when Cloudstream opens StreamFix as an **external player**, 
 
 The APK is compiled and signed by GitHub Actions on every push. Download it from the release:
 
-**→ https://github.com/anpark101/4k/releases/tag/streamfix-latest**
+**→ Direct download (tap on your phone): https://github.com/anpark101/4k/releases/download/streamfix-latest/app-release.apk**
+(release page: https://github.com/anpark101/4k/releases/tag/streamfix-latest)
 
-1. On your phone, open that link and download `app-release.apk`.
+1. On your phone, tap the direct-download link above to save `app-release.apk`.
 2. Install it (allow “Install from unknown sources” when prompted).
 3. Open Cloudstream → **Settings → Player → External player** → choose **StreamFix**.
 4. Pick any movie/show, tap a source, and choose **StreamFix** from the “Open with” dialog.
