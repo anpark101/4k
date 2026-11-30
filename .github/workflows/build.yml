@@ -140,6 +140,23 @@ jobs:
           print(open("release/plugins.json").read())
           PY
 
+      - name: Post build check (extension manifest + APK contents) to commit comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "### StreamFix build check"
+            echo '```'
+            echo "cs3 manifest:"; unzip -p release/StreamFixPlayer.cs3 manifest.json; echo
+            echo "cs3 files:"; unzip -l release/StreamFixPlayer.cs3 | tail -n +4 | head -n 5
+            echo "plugin classes in dex:"; unzip -p release/StreamFixPlayer.cs3 classes.dex | strings | grep -E '^Lcom/streamfix/' | sort -u | head -n 10
+            echo "APK assets:"; unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -E 'assets/' 
+            echo '```'
+          } > /tmp/check.md
+          python3 -c "import json;print(json.dumps({'body':open('/tmp/check.md').read()}))" > /tmp/check.json
+          gh api repos/anpark101/4k/commits/$SHA/comments --input /tmp/check.json > /dev/null
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
