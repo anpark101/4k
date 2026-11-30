@@ -162,6 +162,7 @@ public final class ParallelHttpDataSource extends BaseDataSource {
 
     @Override
     public long open(@NonNull DataSpec spec) throws IOException {
+        if (opened || !chunks.isEmpty() || streamResponse != null) close(); // never mix old pieces in
         this.dataSpec = spec;
         this.uri = spec.uri;
         String original = spec.uri.toString();
@@ -455,7 +456,18 @@ public final class ParallelHttpDataSource extends BaseDataSource {
 
         if (readPos >= endPos) return C.RESULT_END_OF_INPUT;
         Chunk c = chunks.peekFirst();
+        while (c != null && readPos >= c.end) { // safety: drop pieces already read past
+            chunks.pollFirst();
+            c = chunks.peekFirst();
+        }
+        if (c == null) {
+            schedule();
+            c = chunks.peekFirst();
+        }
         if (c == null) return C.RESULT_END_OF_INPUT;
+        if (readPos < c.start) throw HttpDataSource.HttpDataSourceException.createForIOException(
+                new IOException("Internal: read position " + readPos + " before piece " + c.start), dataSpec,
+                HttpDataSource.HttpDataSourceException.TYPE_READ);
         int rel = (int) (readPos - c.start);
         int n;
         synchronized (c) {
@@ -468,7 +480,8 @@ public final class ParallelHttpDataSource extends BaseDataSource {
                 }
             }
             if (c.filled <= rel) {
-                IOException e = c.error != null ? c.error : new IOException("Piece failed");
+                IOException e = c.error != null ? c.error : new IOException("Piece failed (read " + readPos
+                        + ", piece " + c.start + "-" + c.end + ", filled " + c.filled + ", done " + c.done + ")");
                 throw HttpDataSource.HttpDataSourceException.createForIOException(e, dataSpec,
                         HttpDataSource.HttpDataSourceException.TYPE_READ);
             }

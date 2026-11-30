@@ -91,7 +91,7 @@ jobs:
           code=$?
           {
             echo "exit code: $code"
-            grep -E "SFTEST|FAILED|PASSED|SKIPPED|AssertionError|Exception:|error:|e: |What went wrong" /tmp/test.log | grep -v "^\s*at " | head -n 80
+            grep -E "SFTEST|FAILED|PASSED|SKIPPED|AssertionError|Exception|error:|e: |What went wrong|at com[.]streamfix|at androidx[.]media3[.](extractor|test|datasource)" /tmp/test.log | head -n 120
             echo ----
             tail -n 25 /tmp/test.log
           } > /tmp/test-summary.txt

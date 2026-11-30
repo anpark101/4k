@@ -182,6 +182,28 @@ public class SeekAndDownloadTest {
         }
     }
 
+    /** Same data source instance, many open/partial read/close cycles (= the player seeking). */
+    @Test
+    public void reusedSourceSurvivesManySeeks() throws Exception {
+        Random rnd = new Random(7);
+        for (File f : files) {
+            byte[] all = Files.readAllBytes(f.toPath());
+            ParallelHttpDataSource.resetLearnedState();
+            DataSource ds = newSource();
+            for (int i = 0; i < 40; i++) {
+                long pos = (long) (rnd.nextDouble() * (all.length - 1));
+                int max = 1 + rnd.nextInt(i % 3 == 0 ? 9_000_000 : 300_000);
+                byte[] got = readRange(ds, base + "/r/" + f.getName(), pos, max, rnd);
+                int expectLen = (int) Math.min(max, all.length - pos);
+                assertEquals("seek " + i + " @" + pos + " len", expectLen, got.length);
+                byte[] expect = new byte[expectLen];
+                System.arraycopy(all, (int) pos, expect, 0, expectLen);
+                assertArrayEquals("seek " + i + " @" + pos + " bytes", expect, got);
+            }
+            System.out.println("SFTEST reuse/seek OK: " + f.getName());
+        }
+    }
+
     private static SeekMap seekMapFor(Extractor ex, String url) throws IOException {
         ParallelHttpDataSource.resetLearnedState();
         return TestUtil.extractSeekMap(ex, new FakeExtractorOutput(), newSource(), Uri.parse(url));
