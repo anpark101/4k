@@ -49,7 +49,7 @@ jobs:
         run: |
           set +e
           chmod +x gradlew
-          ./gradlew make --no-daemon --stacktrace > /tmp/ext.log 2>&1
+          ./gradlew make --no-daemon > /tmp/ext.log 2>&1
           code=$?
           {
             echo "### Cloudstream extension build output (tail)"
@@ -57,7 +57,7 @@ jobs:
             tail -n 60 /tmp/ext.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ $code -ne 0 ]; then cp /tmp/ext.log /tmp/build.log; exit $code; fi
+          if [ $code -ne 0 ]; then { grep -E '^(e:|w:)|error:|What went wrong' -A3 /tmp/ext.log | head -n 60; echo ----; tail -n 20 /tmp/ext.log; } > /tmp/build.log; exit $code; fi
           set -e
           CS3=$(find . -path '*/build/*' -name 'StreamFixPlayer.cs3' | head -n1)
           echo "Built: $CS3"
