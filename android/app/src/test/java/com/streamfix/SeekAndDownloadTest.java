@@ -18,7 +18,11 @@ import androidx.media3.test.utils.FakeExtractorOutput;
 import androidx.media3.test.utils.FakeTrackOutput;
 import androidx.media3.test.utils.TestUtil;
 
-import com.sun.net.httpserver.HttpServer;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import okio.Buffer;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -29,9 +33,7 @@ import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.RandomAccessFile;
-import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -53,81 +55,77 @@ import okhttp3.OkHttpClient;
 @Config(sdk = 34)
 public class SeekAndDownloadTest {
 
-    private static HttpServer server;
+    private static MockWebServer server;
     private static String base;
     private static final List<File> files = new ArrayList<>();
     private static final Pattern RANGE = Pattern.compile("bytes=(\\d+)-(\\d*)");
 
+    private static File mediaDir() {
+        String dir = System.getenv("SF_TEST_MEDIA");
+        return new File(dir == null ? "/tmp/sf-media" : dir);
+    }
+
     @BeforeClass
     public static void startServer() throws Exception {
-        String dir = System.getenv("SF_TEST_MEDIA");
-        if (dir == null) dir = "/tmp/sf-media";
-        File[] list = new File(dir).listFiles((d, n) -> n.endsWith(".mkv") || n.endsWith(".mp4"));
+        File[] list = mediaDir().listFiles((d, n) -> n.endsWith(".mkv") || n.endsWith(".mp4"));
         if (list != null) for (File f : list) files.add(f);
         java.util.Collections.sort(files);
 
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
-        // /r/<name> : Range supported ; /n/<name> : Range ignored ; /x/<name> : redirect to /r/
-        server.createContext("/", ex -> {
-            try {
-                String path = ex.getRequestURI().getPath();
-                String mode = path.substring(1, 2);
-                File f = new File(new File(System.getenv("SF_TEST_MEDIA") == null ? "/tmp/sf-media" : System.getenv("SF_TEST_MEDIA")), path.substring(3));
-                if (mode.equals("x")) {
-                    ex.getResponseHeaders().add("Location", base + "/r/" + f.getName());
-                    ex.sendResponseHeaders(302, -1);
-                    ex.close();
-                    return;
-                }
-                long size = f.length();
-                long start = 0, end = size - 1;
-                String range = ex.getRequestHeaders().getFirst("Range");
-                boolean partial = false;
-                if (mode.equals("r") && range != null) {
-                    Matcher m = RANGE.matcher(range);
-                    if (m.find()) {
-                        start = Long.parseLong(m.group(1));
-                        if (!m.group(2).isEmpty()) end = Math.min(end, Long.parseLong(m.group(2)));
-                        partial = true;
+        server = new MockWebServer();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest req) {
+                try {
+                    String path = req.getPath();
+                    int q = path.indexOf('?');
+                    if (q >= 0) path = path.substring(0, q);
+                    String mode = path.substring(1, 2);
+                    File f = new File(mediaDir(), path.substring(3));
+                    if (mode.equals("x")) {
+                        return new MockResponse().setResponseCode(302).addHeader("Location", base + "/r/" + f.getName());
                     }
-                    if (start >= size) {
-                        ex.getResponseHeaders().add("Content-Range", "bytes */" + size);
-                        ex.sendResponseHeaders(416, -1);
-                        ex.close();
-                        return;
+                    long size = f.length();
+                    long start = 0, end = size - 1;
+                    String range = req.getHeader("Range");
+                    boolean partial = false;
+                    if (mode.equals("r") && range != null) {
+                        Matcher m = RANGE.matcher(range);
+                        if (m.find()) {
+                            start = Long.parseLong(m.group(1));
+                            if (!m.group(2).isEmpty()) end = Math.min(end, Long.parseLong(m.group(2)));
+                            partial = true;
+                        }
+                        if (start >= size) {
+                            return new MockResponse().setResponseCode(416).addHeader("Content-Range", "bytes */" + size);
+                        }
                     }
-                }
-                long len = end - start + 1;
-                ex.getResponseHeaders().add("Content-Type", "video/x-matroska");
-                if (mode.equals("r")) ex.getResponseHeaders().add("Accept-Ranges", "bytes");
-                if (partial) ex.getResponseHeaders().add("Content-Range", "bytes " + start + "-" + end + "/" + size);
-                ex.sendResponseHeaders(partial ? 206 : 200, len);
-                try (RandomAccessFile raf = new RandomAccessFile(f, "r"); OutputStream os = ex.getResponseBody()) {
-                    raf.seek(start);
-                    byte[] buf = new byte[64 * 1024];
-                    long left = len;
-                    while (left > 0) {
-                        int n = raf.read(buf, 0, (int) Math.min(buf.length, left));
-                        if (n < 0) break;
-                        os.write(buf, 0, n);
-                        left -= n;
+                    int len = (int) (end - start + 1);
+                    byte[] data = new byte[len];
+                    try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
+                        raf.seek(start);
+                        raf.readFully(data);
                     }
+                    MockResponse r = new MockResponse().setResponseCode(partial ? 206 : 200)
+                            .addHeader("Content-Type", "video/x-matroska")
+                            .setBody(new Buffer().write(data));
+                    if (mode.equals("r")) r.addHeader("Accept-Ranges", "bytes");
+                    if (partial) r.addHeader("Content-Range", "bytes " + start + "-" + end + "/" + size);
+                    return r;
+                } catch (IOException e) {
+                    return new MockResponse().setResponseCode(500);
                 }
-            } catch (IOException ignored) {
-                // client went away (normal when the player cancels a piece)
-            } finally {
-                ex.close();
             }
         });
         server.start();
-        base = "http://127.0.0.1:" + server.getAddress().getPort();
+        base = server.url("/").toString().replaceAll("/$", "");
         System.out.println("SFTEST media files: " + files);
     }
 
     @AfterClass
     public static void stop() {
-        if (server != null) server.stop(0);
+        if (server != null) {
+            try { server.shutdown(); } catch (IOException ignored) { }
+        }
     }
 
     private static DataSource newSource() {
