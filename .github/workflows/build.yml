@@ -42,7 +42,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 platforms;android-35 build-tools;34.0.0 build-tools;35.0.0 platform-tools'
+          packages: 'platforms;android-34 platforms;android-35 platforms;android-36 build-tools;34.0.0 build-tools;35.0.0 build-tools;36.0.0 platform-tools'
 
       - name: Build Cloudstream extension (StreamFix Player .cs3)
         working-directory: cloudstream-extension
@@ -89,7 +89,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ $code -ne 0 ]; then
             cp /tmp/build.log /tmp/full.log
-            { grep -E 'error:|e: |ERROR:|What went wrong|Could not|AAPT|not found' -A2 /tmp/full.log | head -n 70; echo ----; tail -n 15 /tmp/full.log; } > /tmp/build.log
+            { grep -E 'error:|e: |ERROR:|Could not|AAPT|not found' -A2 /tmp/full.log | head -n 50; echo ----; grep -E 'What went wrong' -A25 /tmp/full.log | head -n 40; echo ----; tail -n 15 /tmp/full.log; } > /tmp/build.log
           fi
           exit $code
         working-directory: android
