@@ -44,9 +44,9 @@ jobs:
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
-      - name: Install Gradle 8.4
+      - name: Install Gradle 8.7
         run: |
-          GRADLE_VERSION=8.4
+          GRADLE_VERSION=8.7
           curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /opt
           echo "GRADLE_BIN=/opt/gradle-${GRADLE_VERSION}/bin/gradle" >> "$GITHUB_ENV"
@@ -81,8 +81,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.sha }}
         run: |
-          { echo "### StreamFix build log (run for $SHA)"; echo '```'; tail -n 80 /tmp/build.log; echo '```'; } \
-            | gh api repos/anpark101/4k/commits/$SHA/comments -f body=@-
+          { echo "### StreamFix build log (run for $SHA)"; echo '```'; tail -n 80 /tmp/build.log; echo '```'; } > /tmp/comment.json
+          python3 -c "import json;print(json.dumps({'body':open('/tmp/comment.json').read()}))" > /tmp/body.json
+          gh api repos/anpark101/4k/commits/$SHA/comments --input /tmp/body.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
