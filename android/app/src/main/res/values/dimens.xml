@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="rounded_image_radius">10dp</dimen>
+    <dimen name="rounded_button_radius">4dp</dimen>
+    <dimen name="video_frame_width">1dp</dimen>
+    <dimen name="dialog_buttons_inset">5dp</dimen>
+</resources>

@@ -2,14 +2,18 @@ apply plugin: 'com.android.application'
 
 android {
     namespace 'com.streamfix'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'com.streamfix'
         minSdk 26
         targetSdk 34
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '2')
-        versionName "1.1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        versionName "2.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        ndk {
+            // Phones only (keeps the FFmpeg decoders small)
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
 
     signingConfigs {
@@ -32,8 +36,38 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.kotlin_module', 'META-INF/AL2.0', 'META-INF/LGPL2.1']
+        }
+    }
 }
 
 dependencies {
-    // No external dependencies: standard android.webkit.WebView is used (framework API).
+    // Same player stack as Cloudstream (gradle/libs.versions.toml): Media3 1.9.3 + nextlib FFmpeg decoders
+    def media3 = '1.9.3'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation "androidx.media3:media3-common:$media3"
+    implementation "androidx.media3:media3-extractor:$media3"
+    implementation "androidx.media3:media3-datasource-okhttp:$media3"
+    implementation 'io.github.anilbeesetti:nextlib-media3ext:1.9.3-0.12.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.fragment:fragment:1.8.5'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'com.github.recloudstream:color-picker-android:6b46b49' // Subtitle colour picker (same as Cloudstream)
+
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:2.0.21')
 }

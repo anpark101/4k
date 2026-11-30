@@ -1,4 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Strings copied from Cloudstream (English) -->
+    <string name="all_subtitles_bold">Make all subtitles bold</string>
+    <string name="all_subtitles_italic">Make all subtitles italic</string>
+    <string name="audio_tracks">Audio tracks</string>
+    <string name="background_radius">Background Radius</string>
+    <string name="compressor">Compressor</string>
+    <string name="filler" formatted="true">Filler</string>
+    <string name="go_back_img_des">Go back</string>
+    <string name="home_change_provider_img_des">Change Provider</string>
+    <string name="next_episode">Next episode</string>
+    <string name="pick_source">Sources</string>
+    <string name="pick_subtitle">Subtitles</string>
+    <string name="player_is_live">Live</string>
+    <string name="preview_background_img_des">Preview Background</string>
+    <string name="restart">Restart</string>
+    <string name="rotate_video">Rotate</string>
+    <string name="skip_loading">Skip Loading</string>
+    <string name="sort_apply">Apply</string>
+    <string name="sort_cancel">Cancel</string>
+    <string name="subs_auto_select_language">Auto-Select Language</string>
+    <string name="subs_background_color">Background Color</string>
+    <string name="subs_download_languages">Download Languages</string>
+    <string name="subs_edge_size">Edge Size</string>
+    <string name="subs_edge_type">Edge Type</string>
+    <string name="subs_font">Font</string>
+    <string name="subs_font_size">Font Size</string>
+    <string name="subs_hold_to_reset_to_default">Hold to reset to default</string>
+    <string name="subs_import_text" formatted="true">Import fonts by placing them in %s</string>
+    <string name="subs_outline_color">Outline Color</string>
+    <string name="subs_subtitle_alignment">Subtitle Alignment</string>
+    <string name="subs_subtitle_elevation">Subtitle Elevation</string>
+    <string name="subs_text_color">Text Color</string>
+    <string name="subs_window_color">Window Color</string>
+    <string name="subtitle_offset">Sync subs</string>
+    <string name="subtitles_filter_lang">Filter by preferred media language</string>
+    <string name="subtitles_remove_bloat">Remove ads from subtitles</string>
+    <string name="subtitles_remove_captions">Remove closed captions from subtitles</string>
+    <string name="subtitles_settings">Subtitle Settings</string>
+    <string name="tracks">Tracks</string>
+    <string name="tv_no_focus_tag">tv_no_focus_tag</string>
+    <string name="uppercase_all_subtitles">Uppercase all subtitles</string>
+    <string name="video_aspect_ratio_resize">Resize</string>
+    <string name="video_lock">Lock</string>
+    <string name="video_skip_op">Skip OP</string>
+    <string name="video_source">Source</string>
+    <string name="video_tracks">Video tracks</string>
+    <string name="resize_fit">Fit to screen</string>
+    <string name="resize_fill">Stretch</string>
+    <string name="resize_zoom">Zoom</string>
+    <string name="player_speed_text_format" formatted="true">Speed (%.2fx)</string>
+    <string name="ffw_text_format" formatted="true">+%d</string>
+    <string name="rew_text_format" formatted="true">-%d</string>
+    <string name="ffw_text_regular_format" formatted="true">%d</string>
+    <string name="rew_text_regular_format" formatted="true">%d</string>
+    <string name="none">None</string>
+    <string name="normal">Normal</string>
+    <string name="automatic">Auto</string>
+    <string name="subtitles_none">None</string>
+    <string name="subtitles_outline">Outline</string>
+    <string name="subtitles_depressed">Depressed</string>
+    <string name="subtitles_shadow">Shadow</string>
+    <string name="subtitles_raised">Raised</string>
+    <string name="bottom_left">Bottom left</string>
+    <string name="bottom_center">Bottom center</string>
+    <string name="bottom_right">Bottom right</string>
+    <string name="middle_left">Middle left</string>
+    <string name="middle_center">Middle center</string>
+    <string name="middle_right">Middle right</string>
+    <string name="top_left">Top left</string>
+    <string name="top_center">Top center</string>
+    <string name="top_right">Top right</string>
+    <string name="subtitles_example_text">The quick brown fox jumps over the lazy dog</string>
+    <string name="subs_default_reset_toast">Reset to default value</string>
+    <string name="cancel">Cancel</string>
+    <string name="player_load_subtitles">Load from file</string>
+    <string name="no_subtitles">No Subtitles</string>
+    <string name="episodes">Episodes</string>
+    <string name="torrent_singular">Torrent</string>
+    <string name="default_subtitles">Default</string>
+    <string name="player_loaded_subtitles" formatted="true">Loaded %s</string>
+    <string name="source_error">Source error</string>
+    <string name="error_loading_links_toast">Error Loading Links</string>
+
+    <!-- StreamFix -->
     <string name="app_name">StreamFix</string>
+    <string name="home_tagline">Cloudstream\'s player, rebuilt to fix “bad HTTP 2004” and buffering.</string>
+    <string name="add_to_cloudstream">Add StreamFix to Cloudstream</string>
+    <string name="open_cloudstream">Open Cloudstream</string>
+    <string name="home_section_player">Player</string>
+    <string name="home_section_demo">Test playback</string>
+    <string name="home_play_link">Play a link</string>
+    <string name="home_how">How to use with Cloudstream</string>
+    <string name="link_url_hint">Video link (mp4, mkv, m3u8…)</string>
+    <string name="link_referer_hint">Referer (optional)</string>
+    <string name="play">Play</string>
+    <string name="cs_installed">Cloudstream: installed ✓</string>
+    <string name="cs_missing">Cloudstream: not found on this phone</string>
+    <string name="ext_ready">The StreamFix extension is built into this app and ready to add.</string>
+    <string name="ext_missing">Extension file missing from this build.</string>
+    <string name="trying_next_source">%1$s — trying next source</string>
+    <string name="all_sources_failed">All sources failed: %s</string>
+    <string name="home_how_text">1. Tap “Add StreamFix to Cloudstream”. A link is copied for you.\n\n2. In Cloudstream open Settings → Extensions → the + button (Add repository).\n\n3. Long-press the “Repository URL” box, choose Paste, then tap Add.\n\n4. Open the new “StreamFix” repository and download “StreamFix Player”.\n\n5. Pick any movie or episode, long-press a source (or use the player menu) and choose “Play in StreamFix”. To always use it: Settings → Player → Player to use → StreamFix.\n\nKeep StreamFix open in the background until step 4 is done — the repository is served from this app.</string>
+    <string name="home_add_copied_title">Link copied ✓</string>
+    <string name="home_add_copied_text">This link is now on your clipboard:\n\n%1$s\n\nIn Cloudstream:\n1. Settings → Extensions → + (Add repository)\n2. Long-press “Repository URL” → Paste → Add\n3. Open “StreamFix” → download “StreamFix Player”\n\nThen choose “Play in StreamFix” on any source.</string>
+    <string name="home_close">Close</string>
+    <string name="home_server_down">The built-in repository server could not start. Restart the app and try again.</string>
+    <string name="cs_not_found_toast">Cloudstream not found — open it manually</string>
+    <string name="link_invalid">Enter a link starting with http:// or https://</string>
+    <string name="home_version_fmt">StreamFix %1$s · Media3 + FFmpeg player</string>
+    <string name="demo_bbb_hls">Big Buck Bunny — HLS stream</string>
+    <string name="demo_bbb_mp4">Big Buck Bunny — MP4 file</string>
+    <string name="demo_bipbop">Apple test stream — multi-audio + subtitles</string>
+    <string name="demo_tos">Tears of Steel — HLS with subtitles</string>
 </resources>

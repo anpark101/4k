@@ -1,24 +1,22 @@
 package com.streamfix;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.view.WindowManager;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,52 +26,36 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
-public class MainActivity extends Activity {
+/**
+ * Home screen + entry point. Every "play this" intent (from the StreamFix Cloudstream extension,
+ * Cloudstream's m3u8-player option, or any app using the VLC/MPV/MX Player intent APIs) is parsed
+ * here and handed to {@link PlayerActivity}.
+ */
+public class MainActivity extends AppCompatActivity {
 
-    private static final String PAGE = "file:///android_asset/streamfix.html";
     private static final String[] CLOUDSTREAM_PACKAGES = {
             "com.lagradost.cloudstream3.prerelease",
             "com.lagradost.cloudstream3",
     };
 
-    private WebView webView;
-    private boolean pageReady = false;
-    private boolean launchedExternally = false;
     private LocalServer server;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(R.layout.activity_main);
-
         server = LocalServer.get(this);
 
-        webView = findViewById(R.id.webview);
-        WebSettings s = webView.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        webView.setBackgroundColor(0xFF000000);
-        webView.addJavascriptInterface(new Bridge(), "StreamFixNative");
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                pageReady = true;
-            }
-        });
-
         String payload = parseIntent(getIntent());
-        if (payload != null) {
-            launchedExternally = true;
-            enterPlayerMode();
-            webView.loadUrl(PAGE + "#" + Uri.encode(payload));
-        } else {
-            webView.loadUrl(PAGE);
+        if (payload != null && savedInstanceState == null) {
+            openPlayer(payload);
+            // Launched only to play something: don't leave the home screen behind the player
+            if (isTaskRoot() && getIntent() != null && !Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+                finish();
+                return;
+            }
         }
+        setContentView(R.layout.activity_main);
+        setupHome();
     }
 
     @Override
@@ -81,57 +63,156 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         String payload = parseIntent(intent);
-        if (payload == null) return;
-        launchedExternally = true;
-        enterPlayerMode();
-        if (pageReady) {
-            webView.evaluateJavascript("window.StreamFixHandoff && window.StreamFixHandoff(" + JSONObject.quote(payload) + ")", null);
-        } else {
-            webView.loadUrl(PAGE + "#" + Uri.encode(payload));
-        }
+        if (payload != null) openPlayer(payload);
     }
 
     @Override
-    public void onBackPressed() {
-        webView.evaluateJavascript("(window.__sfBack ? window.__sfBack(" + launchedExternally + ") : false)", value -> {
-            if (!"true".equals(value)) finish();
+    protected void onResume() {
+        super.onResume();
+        if (findViewById(R.id.home_status_cs) != null) updateStatus();
+    }
+
+    private void openPlayer(String payload) {
+        Intent i = new Intent(this, PlayerActivity.class);
+        i.putExtra(PlayerActivity.EXTRA_PAYLOAD, payload);
+        i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(i);
+    }
+
+    // ===================================================================================== home
+
+    private void setupHome() {
+        findViewById(R.id.home_add_to_cs).setOnClickListener(v -> showInstallDialog());
+        findViewById(R.id.home_open_cs).setOnClickListener(v -> openCloudstream());
+        findViewById(R.id.home_play_link).setOnClickListener(v -> showPlayLinkDialog());
+        findViewById(R.id.home_subtitles).setOnClickListener(v -> startActivity(SubtitlesActivity.intent(this)));
+        findViewById(R.id.home_how).setOnClickListener(v -> new AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                .setTitle(R.string.home_how)
+                .setMessage(R.string.home_how_text)
+                .setPositiveButton(R.string.add_to_cloudstream, (d, w) -> showInstallDialog())
+                .setNegativeButton(R.string.home_close, null)
+                .show());
+
+        LinearLayout demos = findViewById(R.id.home_demo_list);
+        addDemo(demos, R.string.demo_bbb_hls, "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8");
+        addDemo(demos, R.string.demo_bbb_mp4, "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4");
+        addDemo(demos, R.string.demo_bipbop, "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8");
+        addDemo(demos, R.string.demo_tos, "https://test-streams.mux.dev/tos_ismc/main.m3u8");
+
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        ((TextView) findViewById(R.id.home_version)).setText(getString(R.string.home_version_fmt, version));
+        updateStatus();
+    }
+
+    private void addDemo(LinearLayout parent, int titleRes, String url) {
+        TextView row = (TextView) LayoutInflater.from(this).inflate(R.layout.home_demo_row, parent, false);
+        row.setText(titleRes);
+        row.setOnClickListener(v -> {
+            try {
+                JSONObject p = new JSONObject();
+                p.put("url", url);
+                p.put("title", getString(titleRes));
+                p.put("headers", new JSONObject());
+                p.put("mirrors", new JSONArray().put(new JSONObject().put("url", url).put("name", "Demo")));
+                p.put("subtitles", new JSONArray());
+                openPlayer(p.toString());
+            } catch (Exception ignored) {
+            }
         });
+        parent.addView(row);
     }
 
-    @Override
-    protected void onStop() {
-        super.onStop();
-        if (webView != null) webView.evaluateJavascript("try{document.getElementById('video').pause()}catch(e){}", null);
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (webView != null) {
-            webView.loadUrl("about:blank");
-            webView.destroy();
+    private String installedCloudstream() {
+        PackageManager pm = getPackageManager();
+        for (String pkg : CLOUDSTREAM_PACKAGES) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                return pkg;
+            } catch (Exception ignored) {
+            }
         }
-        super.onDestroy();
+        return null;
     }
 
-    private void enterPlayerMode() {
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        hideSystemBars();
+    private void updateStatus() {
+        TextView cs = findViewById(R.id.home_status_cs);
+        TextView ext = findViewById(R.id.home_status_ext);
+        cs.setText(installedCloudstream() != null ? R.string.cs_installed : R.string.cs_missing);
+        ext.setText(server.hasExtension() ? R.string.ext_ready : R.string.ext_missing);
     }
 
-    private void exitPlayerMode() {
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+    private void showInstallDialog() {
+        if (server.getPort() <= 0) {
+            Toast.makeText(this, R.string.home_server_down, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String repo = server.base() + "/repo.json";
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("StreamFix repo", repo));
+        new AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                .setTitle(R.string.home_add_copied_title)
+                .setMessage(getString(R.string.home_add_copied_text, repo))
+                .setPositiveButton(R.string.open_cloudstream, (d, w) -> openCloudstream())
+                .setNegativeButton(R.string.home_close, null)
+                .show();
     }
 
-    @SuppressWarnings("deprecation")
-    private void hideSystemBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    private void openCloudstream() {
+        for (String pkg : CLOUDSTREAM_PACKAGES) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) {
+                startActivity(i);
+                return;
+            }
+        }
+        Toast.makeText(this, R.string.cs_not_found_toast, Toast.LENGTH_LONG).show();
+    }
+
+    private void showPlayLinkDialog() {
+        View root = LayoutInflater.from(this).inflate(R.layout.dialog_play_link, null, false);
+        EditText url = root.findViewById(R.id.link_url);
+        EditText ref = root.findViewById(R.id.link_referer);
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        try {
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).getText();
+                if (t != null && t.toString().trim().matches("^https?://.*")) url.setText(t.toString().trim());
+            }
+        } catch (Exception ignored) {
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this, R.style.AlertDialogCustom).setView(root).create();
+        root.findViewById(R.id.cancel_btt).setOnClickListener(v -> dialog.dismiss());
+        root.findViewById(R.id.apply_btt).setOnClickListener(v -> {
+            String u = url.getText().toString().trim();
+            if (!u.matches("^https?://.+")) {
+                Toast.makeText(this, R.string.link_invalid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                JSONObject headers = new JSONObject();
+                String r = ref.getText().toString().trim();
+                if (!r.isEmpty()) {
+                    headers.put("Referer", r);
+                    Uri ru = Uri.parse(r);
+                    if (ru.getScheme() != null && ru.getHost() != null)
+                        headers.put("Origin", ru.getScheme() + "://" + ru.getHost());
+                }
+                JSONObject p = new JSONObject();
+                p.put("url", u);
+                p.put("title", Uri.parse(u).getLastPathSegment() == null ? "" : Uri.parse(u).getLastPathSegment());
+                p.put("headers", headers);
+                p.put("mirrors", new JSONArray().put(new JSONObject().put("url", u).put("name", "Link").put("headers", headers)));
+                p.put("subtitles", new JSONArray());
+                dialog.dismiss();
+                openPlayer(p.toString());
+            } catch (Exception ignored) {
+            }
+        });
+        dialog.show();
     }
 
     /* ------------------------------------------------------------------ */
@@ -168,7 +249,11 @@ public class MainActivity extends Activity {
                 } else if (scheme.equals("content") || scheme.equals("file")) {
                     // Cloudstream "Play in m3u8 player" writes all mirrors into a temp playlist
                     String text = readUri(data);
-                    if (text != null) parseMirrorPlaylist(text, mirrors);
+                    if (text != null && text.trim().startsWith("#EXTM3U") && !text.contains("#EXT-X-")) {
+                        parseMirrorPlaylist(text, mirrors);
+                    } else {
+                        url = data.toString(); // a local video file
+                    }
                 } else if (scheme.equals("streamfix")) {
                     String u = data.getQueryParameter("url");
                     if (u != null) url = u;
@@ -203,10 +288,16 @@ public class MainActivity extends Activity {
 
             // Make sure the main link is mirror #0 and carries the headers
             if (mirrors.length() == 0 || !url.equals(mirrors.getJSONObject(0).optString("url"))) {
-                JSONObject m = new JSONObject();
-                m.put("url", url);
-                m.put("name", "Main");
-                m.put("headers", headers);
+                JSONObject m = null;
+                for (int i = 0; i < mirrors.length(); i++) {
+                    if (url.equals(mirrors.getJSONObject(i).optString("url"))) { m = mirrors.getJSONObject(i); break; }
+                }
+                if (m == null) {
+                    m = new JSONObject();
+                    m.put("url", url);
+                    m.put("name", "Main");
+                    m.put("headers", headers);
+                }
                 JSONArray re = new JSONArray().put(m);
                 for (int i = 0; i < mirrors.length(); i++) {
                     if (!url.equals(mirrors.getJSONObject(i).optString("url"))) re.put(mirrors.getJSONObject(i));
@@ -261,7 +352,6 @@ public class MainActivity extends Activity {
     }
 
     private void parseMirrorPlaylist(String text, JSONArray mirrors) throws Exception {
-        if (!text.trim().startsWith("#EXTM3U")) return;
         String[] lines = text.replace("\r", "").split("\n");
         String pendingName = null;
         for (String raw : lines) {
@@ -287,69 +377,10 @@ public class MainActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             char[] b = new char[8192];
             int n;
-            while ((n = r.read(b)) != -1 && sb.length() < 2_000_000) sb.append(b, 0, n);
+            while ((n = r.read(b)) != -1 && sb.length() < 200_000) sb.append(b, 0, n);
             return sb.toString();
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /* ------------------------- JS bridge ------------------------------ */
-
-    private class Bridge {
-        @JavascriptInterface
-        public String proxyBase() { return server.getPort() > 0 ? server.base() : ""; }
-
-        @JavascriptInterface
-        public boolean hasExtension() { return server.hasExtension(); }
-
-        @JavascriptInterface
-        public String repoUrl() { return server.base() + "/repo.json"; }
-
-        @JavascriptInterface
-        public boolean isExternal() { return launchedExternally; }
-
-        @JavascriptInterface
-        public void playerMode(boolean on) {
-            runOnUiThread(() -> { if (on) enterPlayerMode(); else exitPlayerMode(); });
-        }
-
-        @JavascriptInterface
-        public void installExtension() {
-            runOnUiThread(MainActivity.this::showInstallDialog);
-        }
-
-        @JavascriptInterface
-        public void exit() { runOnUiThread(MainActivity.this::finish); }
-    }
-
-    private void showInstallDialog() {
-        final String repo = server.base() + "/repo.json";
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("StreamFix repo", repo));
-        String msg = "The repository link has been copied:\n\n" + repo + "\n\n"
-                + "In Cloudstream:\n"
-                + "1. Settings → Extensions → Add repository (+)\n"
-                + "2. Paste the link in “Repository URL” → Add\n"
-                + "3. Open the “StreamFix” repo → download “StreamFix Player”\n"
-                + "4. Settings → Player → Player → choose “Play in StreamFix” (optional: makes it the default)\n\n"
-                + "Leave StreamFix open in the background until step 3 is done.";
-        new AlertDialog.Builder(this)
-                .setTitle("Add StreamFix to Cloudstream")
-                .setMessage(msg)
-                .setPositiveButton("Open Cloudstream", (d, w) -> openCloudstream())
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-    private void openCloudstream() {
-        for (String pkg : CLOUDSTREAM_PACKAGES) {
-            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (i != null) {
-                startActivity(i);
-                return;
-            }
-        }
-        Toast.makeText(this, "Cloudstream not found — open it manually", Toast.LENGTH_LONG).show();
     }
 }

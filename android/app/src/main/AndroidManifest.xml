@@ -23,8 +23,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
-            android:launchMode="singleTask"
-            android:supportsPictureInPicture="true">
+            android:launchMode="singleTask">
 
             <!-- Launcher: opens the app home -->
             <intent-filter>
@@ -66,5 +65,23 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Cloudstream-style full-screen player -->
+        <activity
+            android:name=".PlayerActivity"
+            android:exported="false"
+            android:theme="@style/PlayerTheme"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode" />
+
+        <!-- Cloudstream's subtitle settings screen -->
+        <activity
+            android:name=".SubtitlesActivity"
+            android:exported="false"
+            android:theme="@style/SubtitleSettingsTheme"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
     </application>
 </manifest>

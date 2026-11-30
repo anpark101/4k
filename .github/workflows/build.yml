@@ -42,7 +42,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 platforms;android-35 build-tools;34.0.0 platform-tools'
+          packages: 'platforms;android-34 platforms;android-35 build-tools;34.0.0 build-tools;35.0.0 platform-tools'
 
       - name: Build Cloudstream extension (StreamFix Player .cs3)
         working-directory: cloudstream-extension
@@ -66,9 +66,9 @@ jobs:
           unzip -l ../android/app/src/main/assets/cs/StreamFixPlayer.cs3
           unzip -p ../android/app/src/main/assets/cs/StreamFixPlayer.cs3 manifest.json
 
-      - name: Install Gradle 8.7
+      - name: Install Gradle 8.13
         run: |
-          GRADLE_VERSION=8.7
+          GRADLE_VERSION=8.13
           curl -sSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /opt
           echo "GRADLE_BIN=/opt/gradle-${GRADLE_VERSION}/bin/gradle" >> "$GITHUB_ENV"
@@ -87,6 +87,10 @@ jobs:
             tail -n 80 /tmp/build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ $code -ne 0 ]; then
+            cp /tmp/build.log /tmp/full.log
+            { grep -E 'error:|e: |ERROR:|What went wrong|Could not|AAPT|not found' -A2 /tmp/full.log | head -n 70; echo ----; tail -n 15 /tmp/full.log; } > /tmp/build.log
+          fi
           exit $code
         working-directory: android
 
