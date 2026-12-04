@@ -10,6 +10,8 @@
 #  Update later:           sudo 4k-update
 # ──────────────────────────────────────────────────────────────────────────────
 set -uo pipefail
+export HOME="${HOME:-/root}"   # cloud-init may run us without HOME (npm needs it)
+export PATH="/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 exec > >(tee -a /var/log/4k-install.log) 2>&1
 echo "==== 4K install started $(date -u) ===="
 
