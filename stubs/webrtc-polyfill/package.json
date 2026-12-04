@@ -1,0 +1,8 @@
+{
+  "name": "webrtc-polyfill",
+  "version": "1.99.0",
+  "description": "Stub: 4K runs on a server and does not need WebRTC peers. Avoids a heavy native dependency.",
+  "type": "module",
+  "main": "index.js",
+  "exports": { ".": "./index.js", "./polyfill": "./index.js" }
+}
