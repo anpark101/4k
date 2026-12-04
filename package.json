@@ -1,0 +1,23 @@
+{
+  "name": "4k-personal-debrid",
+  "version": "1.0.0",
+  "private": true,
+  "description": "4K - a personal, self-hosted debrid: paste a magnet, stream it instantly on your phone.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "webtorrent": "^3.0.21",
+    "webrtc-polyfill": "file:./stubs/webrtc-polyfill"
+  },
+  "overrides": {
+    "webrtc-polyfill": "$webrtc-polyfill"
+  },
+  "license": "MIT"
+}
